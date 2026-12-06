@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -2596,7 +2597,8 @@ class _OfficialInfoPage extends StatelessWidget {
                 const SizedBox(height: 8),
                 const Center(
                   child: Text(
-                    'Verified official contact details will appear here.',
+                    'Free social voice rooms — live voice, chat, gifts, '
+                    'games, Family and VIP, all in one app.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Color(0xFFD3DCFF),
@@ -2607,18 +2609,39 @@ class _OfficialInfoPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
                 const _OfficialDetailPlaceholder(
-                  icon: Icons.call_rounded,
-                  label: 'Official Contact Number',
+                  icon: Icons.info_rounded,
+                  label: 'About Tinni Star',
+                  detail:
+                      'Live voice rooms where people meet, talk, send gifts '
+                      'and play games together.',
+                ),
+                const SizedBox(height: 10),
+                FutureBuilder<PackageInfo>(
+                  future: PackageInfo.fromPlatform(),
+                  builder: (context, snapshot) {
+                    final info = snapshot.data;
+                    final version = info == null
+                        ? 'Loading…'
+                        : '${info.version} (build ${info.buildNumber})';
+                    return _OfficialDetailPlaceholder(
+                      icon: Icons.verified_rounded,
+                      label: 'App version',
+                      detail: version,
+                    );
+                  },
                 ),
                 const SizedBox(height: 10),
                 const _OfficialDetailPlaceholder(
-                  icon: Icons.badge_rounded,
-                  label: 'Official ID Number',
+                  icon: Icons.star_rounded,
+                  label: 'Features',
+                  detail:
+                      'Voice rooms • Gifts • Games • Family • VIP • Weekly rewards',
                 ),
                 const SizedBox(height: 16),
                 const TinniPanel(
                   child: Text(
-                    'Official number and ID details will be added later. No official contact details are published on this page yet.',
+                    'Official contact details are not published inside the '
+                    'app. For help, use Report a Problem in the Mine tab.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Color(0xFFB7C2E8),
@@ -2634,14 +2657,24 @@ class _OfficialInfoPage extends StatelessWidget {
       );
 }
 
+/// One official-detail row on the Official Information page (audit fix
+/// 2026-12-06, §5.3 #27): this used to be a "Coming soon" placeholder.
+/// It now renders real content — the app description, the installed
+/// version, and the feature list — instead of promising details later.
+/// The class is kept (same name, same icon/label inputs) so existing
+/// references keep working; [detail] carries the real text to show.
 class _OfficialDetailPlaceholder extends StatelessWidget {
   const _OfficialDetailPlaceholder({
     required this.icon,
     required this.label,
+    this.detail = '',
   });
 
   final IconData icon;
   final String label;
+
+  /// Real detail text for this row. Empty = "Not published".
+  final String detail;
 
   @override
   Widget build(BuildContext context) => TinniPanel(
@@ -2668,12 +2701,13 @@ class _OfficialDetailPlaceholder extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  const Text(
-                    'Coming soon',
-                    style: TextStyle(
-                      color: Color(0xFF70E8FF),
+                  Text(
+                    detail.trim().isEmpty ? 'Not published' : detail,
+                    style: const TextStyle(
+                      color: Color(0xFFB7C2E8),
                       fontSize: 12,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
                     ),
                   ),
                 ],

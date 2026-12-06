@@ -314,7 +314,10 @@ class _SharedGameRoomScreenState extends State<SharedGameRoomScreen> {
       }
       rtc = adapter;
       setState(() => voiceStatus = 'Voice connected');
-    } catch (_) {
+    } catch (error) {
+      // Audit fix 2026-12-06 (§5.2 #18): log the reason — the screen
+      // already shows 'Voice unavailable' to the user below.
+      debugPrint('Tinni Star game room voice connect failed: $error');
       adapter.dispose();
       if (mounted) setState(() => voiceStatus = 'Voice unavailable');
     }

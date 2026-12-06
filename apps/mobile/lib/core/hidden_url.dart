@@ -28,13 +28,15 @@ const List<String> kHiddenApiOriginFragments = <String>[
 // images, SVGA, videos) carries it automatically — including relative
 // asset URLs inside H5 pages.
 const List<String> kHiddenAssetBaseFragments = <String>[
-  'aHR0cHM6Ly9kYXJr',
-  'dmliZXgtYXBpLm1p',
-  'c2hyYWppaTc5OTEu',
-  'd29ya2Vycy5kZXYv',
-  'YXNzZXRzLzk3OTMz',
-  'MGI4M2ViMGRkNTY3',
-  'NTUzZjk4YWNkNGMz',
-  'N2Fh',
+  'aHR0cHM6Ly90aW5u',
+  'aS1zdGFyLWFwaS50',
+  'aW5uaXN0YXJjaGF0',
+  'LndvcmtlcnMuZGV2',
+  'L2Fzc2V0cy8zODM5',
+  'MjZlNjM2NmFmZjk4',
+  'NDFjZjgyYzAxMDJk',
+  'Mzc5NDZjZGM2Njkz',
+  'M2M0NTZlMDE5ZDUx',
+  'OGIxMDU3MzM0MzNj',
 ];
 

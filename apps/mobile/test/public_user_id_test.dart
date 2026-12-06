@@ -34,9 +34,11 @@ void main() {
   });
 
   test('typed IDs for Block by ID keep digits only', () {
-    expect(normalizePublicIdInput('07654001'), '07654001');
-    expect(normalizePublicIdInput('ID 07654001'), '07654001');
-    expect(normalizePublicIdInput('0765 4001'), '07654001');
+    // Audit fix 2026-12-06 (§5.2 #17): a leading 0 is stripped, so
+    // "07654001" resolves to the stored "7654001".
+    expect(normalizePublicIdInput('07654001'), '7654001');
+    expect(normalizePublicIdInput('ID 07654001'), '7654001');
+    expect(normalizePublicIdInput('0765 4001'), '7654001');
     expect(normalizePublicIdInput(''), '');
   });
 }

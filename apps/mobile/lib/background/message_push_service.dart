@@ -8,20 +8,26 @@ class MessagePushService {
   MessagePushService();
 
   static const MethodChannel _channel = MethodChannel('tinnistar/push');
-  static const bool buildConfigured = bool.fromEnvironment(
-    'TINNISTAR_PUSH_CONFIGURED',
-    defaultValue: false,
-  );
 
   bool _syncing = false;
   String? _registeredUserId;
   String? _registeredToken;
   bool? _registeredEnabled;
+  String? _lastError;
+
+  /// Last push-registration failure (audit fix 2026-12-06, §5.3 #25):
+  /// registration is attempted by default now, and a failure is
+  /// surfaced here (and in the debug log) instead of failing silently.
+  String? get lastError => _lastError;
 
   Future<void> sync(AppState state) async {
     if (_syncing) return;
-    if (!buildConfigured ||
-        !state.isAuthenticated ||
+    // Audit fix 2026-12-06 (§5.3 #25): push registration is attempted
+    // by default — the old TINNISTAR_PUSH_CONFIGURED dart-define gate
+    // (default off) is removed, so push no longer stays silently dead
+    // in a normal build. A missing native bridge still fails soft
+    // (see the catches below) and the error is surfaced via lastError.
+    if (!state.isAuthenticated ||
         !state.backendConnected ||
         state.userId.trim().isEmpty) {
       if (!state.isAuthenticated) {
@@ -65,7 +71,11 @@ class MessagePushService {
 
       final token =
           (await _channel.invokeMethod<String>('getToken'))?.trim() ?? '';
-      if (token.isEmpty) return;
+      if (token.isEmpty) {
+        _lastError = 'push_token_empty';
+        debugPrint('Tinni Star push registration failed: empty token');
+        return;
+      }
 
       if (_registeredUserId != state.userId ||
           _registeredToken != token ||
@@ -75,7 +85,13 @@ class MessagePushService {
           token: token,
           enabled: true,
         );
-        if (!registered) return;
+        if (!registered) {
+          _lastError = 'push_register_failed';
+          debugPrint(
+            'Tinni Star push registration failed: server rejected the device',
+          );
+          return;
+        }
         await state.backend.setMessagePushEnabled(
           userId: state.userId,
           enabled: true,
@@ -84,11 +100,18 @@ class MessagePushService {
         _registeredToken = token;
         _registeredEnabled = true;
       }
-    } on MissingPluginException {
-      // Non-Android/test environments intentionally have no native push bridge.
+      _lastError = null;
+    } on MissingPluginException catch (error) {
+      // Non-Android/test environments intentionally have no native push
+      // bridge — still surfaced (audit fix 2026-12-06, §5.3 #25) so a
+      // silently dead push on a real device is diagnosable.
+      _lastError = 'push_bridge_missing';
+      debugPrint('Tinni Star push registration failed: $error');
     } on PlatformException catch (error) {
+      _lastError = 'push_${error.code}';
       debugPrint('Tinni Star push registration failed: ${error.code}');
     } catch (error) {
+      _lastError = 'push_failed';
       debugPrint('Tinni Star push registration failed: $error');
     } finally {
       _syncing = false;

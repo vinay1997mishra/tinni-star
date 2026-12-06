@@ -1480,7 +1480,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 TextButton(
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => const LegalPolicyScreen(),
+                      builder: (_) => LegalPolicyScreen(state: widget.state),
                     ),
                   ),
                   child: const Text('Read Terms & Privacy'),
@@ -3093,7 +3093,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   // ignore: unused_element
   Future<void> _showRoomRules() async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => const LegalPolicyScreen()),
+      MaterialPageRoute<void>(
+        builder: (_) => LegalPolicyScreen(state: widget.state),
+      ),
     );
   }
 
@@ -3303,9 +3305,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       });
     } catch (_) {
       if (candidate is AgoraRtcAdapter) candidate.dispose();
-      final fallback = LocalRtcAdapter();
-      await fallback.join(widget.room.id, widget.state.userId);
-      rtc = fallback;
+      // Audit fix 2026-12-06 (§5.2 #14): the local adapter no longer
+      // pretends to join — a failed real-voice join leaves voice
+      // honestly unavailable instead of a fake "joined" mic.
+      try {
+        final fallback = LocalRtcAdapter();
+        await fallback.join(widget.room.id, widget.state.userId);
+        rtc = fallback;
+      } catch (_) {
+        rtc = null;
+      }
       if (!mounted) return;
       setState(() => voiceStatus = 'Voice setup required');
     }
@@ -14328,6 +14337,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                     giftName:
                         activeGiftRibbon?['gift_name']?.toString() ?? 'Gift',
                     ribbonUrl: activeGiftRibbon?['ribbon_url']?.toString(),
+                    // Audit fix 2026-12-06 (§5.2 #19): auth headers, like
+                    // the gift media preview — the ribbon can be a
+                    // signed/private asset.
+                    headers: const BackendApi().fileHeaders,
                   ),
                 ),
               ),

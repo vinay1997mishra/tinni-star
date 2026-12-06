@@ -28,8 +28,9 @@ import 'package:material_ui/material_ui.dart';
 /// grant was stopped; only the medal is granted). The pool range comes from
 /// the live rocket-reward status endpoint, so it is never hard-coded here.
 ///
-/// STUBBED: the countdown has no backend deadline — it counts down to the
-/// next UTC midnight (daily cycle). The mic seats row shows the first 8
+/// The countdown ticks to the server rocket deadline (countdownEndsAt
+/// in the reward-status response) when the server sends one, and falls
+/// back to the next UTC midnight (daily cycle) when it does not.
 /// room members (not seat-number mapped). See the report for the full list.
 class RocketRoomPage extends StatefulWidget {
   const RocketRoomPage({
@@ -102,6 +103,11 @@ class _RocketRoomPageState extends State<RocketRoomPage> {
   bool _claiming = false;
   Duration _countdown = Duration.zero;
   Timer? _countdownTimer;
+
+  /// Server rocket deadline (epoch ms) from the reward-status response
+  /// (audit fix 2026-12-06, §5.3 #24). Null = the server sent none, and
+  /// the timer falls back to the next UTC midnight (daily cycle).
+  int? _countdownEndsAtMs;
   final ScrollController _ladderController = ScrollController();
 
   int get _completed =>
@@ -143,10 +149,24 @@ class _RocketRoomPageState extends State<RocketRoomPage> {
     super.dispose();
   }
 
-  // STUBBED: no backend rocket deadline exists, so the timer counts down
-  // to the next UTC midnight (daily cycle).
+  // Counts down to the server rocket deadline when the reward status
+  // carries countdownEndsAt (epoch ms); otherwise falls back to the
+  // next UTC midnight (daily cycle). A passed server deadline also
+  // falls back to midnight — the next daily cycle.
   void _tickCountdown() {
     final now = DateTime.now().toUtc();
+    final endsAtMs = _countdownEndsAtMs;
+    if (endsAtMs != null && endsAtMs > 0) {
+      final endsAt = DateTime.fromMillisecondsSinceEpoch(
+        endsAtMs,
+        isUtc: true,
+      );
+      final remaining = endsAt.difference(now);
+      if (!remaining.isNegative) {
+        setState(() => _countdown = remaining);
+        return;
+      }
+    }
     final nextMidnight = DateTime.utc(now.year, now.month, now.day + 1);
     setState(() {
       _countdown = nextMidnight.difference(now);
@@ -173,10 +193,35 @@ class _RocketRoomPageState extends State<RocketRoomPage> {
         setState(() => _rewardStatusFailed = true);
         return;
       }
-      setState(() => _rewardStatus = status);
+      setState(() {
+        _rewardStatus = status;
+        // Audit fix 2026-12-06 (§5.3 #24): use the server deadline when
+        // the response carries one (top-level, nested under `rocket`,
+        // or snake_case) — the countdown ticks to it instead of UTC
+        // midnight.
+        _countdownEndsAtMs = _readCountdownEndsAt(status);
+      });
     } catch (_) {
       if (mounted) setState(() => _rewardStatusFailed = true);
     }
+  }
+
+  /// Reads a rocket countdown deadline (epoch ms) from the reward-status
+  /// response, accepting the field top-level, nested under `rocket`, or
+  /// snake_case. Null when the server sends no deadline.
+  static int? _readCountdownEndsAt(Map<String, dynamic> status) {
+    final candidates = <dynamic>[
+      status['countdownEndsAt'],
+      status['countdown_ends_at'],
+      if (status['rocket'] is Map) (status['rocket'] as Map)['countdownEndsAt'],
+      if (status['rocket'] is Map)
+        (status['rocket'] as Map)['countdown_ends_at'],
+    ];
+    for (final candidate in candidates) {
+      final value = int.tryParse(candidate?.toString() ?? '');
+      if (value != null && value > 0) return value;
+    }
+    return null;
   }
 
   /// Claims the pool from this page (full-app audit 2026-11-20): the

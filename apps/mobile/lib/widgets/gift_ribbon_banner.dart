@@ -46,6 +46,7 @@ class GiftRibbonBanner extends StatelessWidget {
     required this.receiverName,
     required this.giftName,
     this.ribbonUrl,
+    this.headers,
   });
 
   final int vipLevel;
@@ -57,6 +58,12 @@ class GiftRibbonBanner extends StatelessWidget {
   /// gift_ribbon.url). When null, the local mapping by [vipLevel] is
   /// used (basic tier for VIP0/no-VIP).
   final String? ribbonUrl;
+
+  /// Auth headers for the ribbon image (audit fix 2026-12-06, §5.2
+  /// #19): the ribbon URL can be a signed/private asset, so it is
+  /// fetched with the same Bearer + device headers as the gift media
+  /// preview instead of anonymously. Null = no headers (public URL).
+  final Map<String, String>? headers;
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +98,7 @@ class GiftRibbonBanner extends StatelessWidget {
               Positioned.fill(
                 child: Image.network(
                   url,
+                  headers: headers,
                   width: width,
                   height: height,
                   fit: BoxFit.fill,

@@ -83,7 +83,10 @@ class RankingShield extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (entries.length < 3) return const SizedBox.shrink();
+    // Audit fix 2026-12-06 (§5.2 #16): with 1–2 entries the widget used
+    // to vanish entirely — show the entries that exist (rank 1 centred,
+    // rank 2 left, rank 3 right) instead of nothing.
+    if (entries.isEmpty) return const SizedBox.shrink();
     final top = entries.take(3).toList(growable: false);
     final shields = [firstShieldAsset, _shieldByRank[1], _shieldByRank[2]];
     return LayoutBuilder(
@@ -132,36 +135,38 @@ class RankingShield extends StatelessWidget {
                   onTap: onTap == null ? null : () => onTap!(0),
                 ),
               ),
-              // #2 left.
-              Positioned(
-                left: 0,
-                top: 58,
-                width: w23,
-                child: _ShieldColumn(
-                  key: const Key('ranking-shield-entry-1'),
-                  entry: top[1],
-                  rank: 2,
-                  shieldAsset: shields[1],
-                  imageWidth: w23,
-                  imageHeight: h23,
-                  onTap: onTap == null ? null : () => onTap!(1),
+              // #2 left — only when a 2nd entry exists.
+              if (top.length > 1)
+                Positioned(
+                  left: 0,
+                  top: 58,
+                  width: w23,
+                  child: _ShieldColumn(
+                    key: const Key('ranking-shield-entry-1'),
+                    entry: top[1],
+                    rank: 2,
+                    shieldAsset: shields[1],
+                    imageWidth: w23,
+                    imageHeight: h23,
+                    onTap: onTap == null ? null : () => onTap!(1),
+                  ),
                 ),
-              ),
-              // #3 right.
-              Positioned(
-                right: 0,
-                top: 58,
-                width: w23,
-                child: _ShieldColumn(
-                  key: const Key('ranking-shield-entry-2'),
-                  entry: top[2],
-                  rank: 3,
-                  shieldAsset: shields[2],
-                  imageWidth: w23,
-                  imageHeight: h23,
-                  onTap: onTap == null ? null : () => onTap!(2),
+              // #3 right — only when a 3rd entry exists.
+              if (top.length > 2)
+                Positioned(
+                  right: 0,
+                  top: 58,
+                  width: w23,
+                  child: _ShieldColumn(
+                    key: const Key('ranking-shield-entry-2'),
+                    entry: top[2],
+                    rank: 3,
+                    shieldAsset: shields[2],
+                    imageWidth: w23,
+                    imageHeight: h23,
+                    onTap: onTap == null ? null : () => onTap!(2),
+                  ),
                 ),
-              ),
             ],
           ),
         );

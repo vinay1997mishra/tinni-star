@@ -192,15 +192,22 @@ class H5WebViewState extends State<H5WebView> {
     final String? token = BackendApi.sessionToken;
     final String t = DateTime.now().millisecondsSinceEpoch.toString();
     final Uri signedUri = Uri.parse(signed);
+    // Audit fix 2026-12-06 (§5.2 #15): the session JWT rides in the
+    // Authorization header, never in the URL query (?token=…) where
+    // WebView history/logs can leak it. The signed URL itself already
+    // ties the page load to the logged-in user.
     final Uri url = signedUri.replace(
       queryParameters: <String, String>{
         ...signedUri.queryParameters,
-        if (token != null && token.trim().isNotEmpty) 'token': token.trim(),
         't': t,
         ...?widget.queryParams,
       },
     );
-    _controller.loadRequest(url);
+    final headers = <String, String>{
+      if (token != null && token.trim().isNotEmpty)
+        'Authorization': 'Bearer ${token.trim()}',
+    };
+    _controller.loadRequest(url, headers: headers);
   }
 
   /// Measures the page's `.topbar` top edge and reports it to

@@ -19,5 +19,9 @@ String formatPublicUserId(dynamic value, {String fallback = '—'}) {
 /// The ID a user types when blocking by ID: digits only, so "ID 07654001",
 /// "0765 4001" and "7654001" all resolve to the same lookup.
 String normalizePublicIdInput(String value) {
-  return value.replaceAll(RegExp(r'\D'), '');
+  // Audit fix 2026-12-06 (§5.2 #17): strip leading zeros — "07654001"
+  // must resolve to the stored "7654001", not keep a leading 0 that
+  // matches nothing.
+  final digits = value.replaceAll(RegExp(r'\D'), '');
+  return digits.replaceFirst(RegExp(r'^0+'), '');
 }

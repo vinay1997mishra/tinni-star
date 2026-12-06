@@ -24,7 +24,11 @@ class SharingScreen extends StatelessWidget {
   Future<void> _record(String platform) async {
     try {
       await onShared?.call(platform);
-    } catch (_) {}
+    } catch (error) {
+      // Audit fix 2026-12-06 (§5.2 #18): log instead of swallowing —
+      // a failed share-record must not fail the share itself.
+      debugPrint('Tinni Star share record failed ($platform): $error');
+    }
   }
 
   Future<void> _systemShare(String platform) async {
@@ -52,7 +56,11 @@ class SharingScreen extends StatelessWidget {
         await _record(platform);
         return;
       }
-    } catch (_) {}
+    } catch (error) {
+      // Audit fix 2026-12-06 (§5.2 #18): log, then fall through to the
+      // system share sheet below instead of failing silently.
+      debugPrint('Tinni Star share launch failed ($platform): $error');
+    }
     if (!context.mounted) return;
     await _systemShare(platform);
   }
