@@ -142,6 +142,19 @@ class _FakeMembersBackend extends BackendApi {
     return true;
   }
 
+  // The members screen now calls setFamilyRole (audit fix 2026-12-06):
+  // record it in the same 'admin:<user>:make/remove' shape the tests
+  // expect, so role changes stay observable without a live server.
+  @override
+  Future<bool> setFamilyRole({
+    required String familyId,
+    required String userId,
+    required String role,
+  }) async {
+    calls.add('admin:$userId:${role == 'admin' ? 'make' : 'remove'}');
+    return true;
+  }
+
   @override
   Future<bool> removeFamilyMember({
     required String userId,
