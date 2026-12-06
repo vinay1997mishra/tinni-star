@@ -657,10 +657,12 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
     _load();
   }
 
-  /// Force-exit popup (Correction 17 + 24): floating dialog. Bilingual
-  /// (Correction 24) — English line first, then the same in Hindi.
-  /// Agree removes the Host and auto-exchanges ALL diamonds to coins
-  /// at 50%. Cancel does nothing - the Host stays in the Agency.
+  /// Force-exit popup (Correction 17 + 24 + 31/32/33): floating dialog.
+  /// Bilingual (Correction 24) — English first, then the same in Hindi.
+  /// Agree removes the Host; diamonds are NOT exchanged now — they stay
+  /// on a 3-day hold (join a new Agency within 3 days to keep them,
+  /// join after 3 days to auto-exchange them at 60%). Cancel does
+  /// nothing - the Host stays in the Agency.
   Future<void> _showForceExitPopup() async {
     final diamonds = _int(_wallet['diamonds']);
     final agreed = await showDialog<bool>(
@@ -668,8 +670,12 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Forcefully exit'),
         content: Text(
-          'Forcefully exit — your total diamonds will be automatically exchanged.\n'
-          'Forcefully exit karna chahte ho to aapke total diamonds automatic exchange ho jayenge.\n'
+          'Forcefully exit — your total diamonds will be on hold for 3 days, they will NOT be exchanged now.\n'
+          'If you join a new Agency within 3 days, your diamonds will stay as they are. '
+          'If you join after 3 days, all your diamonds will be automatically exchanged to coins when you join (60%: 5 diamonds = 3 coins).\n'
+          'Forcefully exit karna chahte ho to aapke total diamonds 3 din tak hold par rahenge, abhi exchange nahi honge.\n'
+          'Agar aap 3 din ke andar nayi Agency join kar lete hain to aapke diamonds waise hi rahenge. '
+          'Agar aap 3 din ke baad join karte hain to join karte hi aapke saare diamonds automatic exchange ho jayenge (60%: 5 diamonds = 3 coins).\n'
           'Total diamonds: ${_formatCoins(diamonds)}',
         ),
         actions: [
@@ -696,8 +702,9 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
       return;
     }
     _showMessage(
-      'Force exit complete: ${_formatCoins(_int(result['exchanged_diamonds']))} '
-      'diamonds exchanged to ${_formatCoins(_int(result['coins_added']))} coins.',
+      'Force exit complete. ${_formatCoins(_int(result['held_diamonds']))} '
+      'diamonds are on hold for 3 days — join a new Agency within 3 days to keep them, '
+      'or they will auto-exchange on joining after 3 days.',
     );
     if (mounted) Navigator.pop(context);
   }
