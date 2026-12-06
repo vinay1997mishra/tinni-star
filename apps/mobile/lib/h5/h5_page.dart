@@ -1,0 +1,704 @@
+// H5 pages (VIP, Store, games, voice) load from the backend in a WebView,
+// so the app stays small and content updates without a new APK.
+//
+// The content base is stored in fragments (see hidden_url.dart), hidden-
+// style, so the backend address never shows in the app code.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+
+import '../app/app_state.dart';
+import '../core/hidden_url.dart';
+import '../infra/backend_api.dart';
+
+/// H5 pages the app can open.
+enum H5Page { vip, store, ludo, girlsParty, greedyGirl, voice, rocketFly }
+
+/// Resolves an [H5Page] to its backend URL.
+///
+/// The base address is kept encoded so it never appears as readable text
+/// in the app. It decodes to the public content base at runtime.
+class H5Urls {
+  const H5Urls._();
+
+  static String get base => decodeHidden(kHiddenAssetBaseFragments);
+
+  /// R2 key of the page (no leading slash). The app mints a signed URL
+  /// for this key before loading the page — the link is never hardcoded.
+  static String keyFor(H5Page page) {
+    return switch (page) {
+      H5Page.vip => 'vip/vip.html',
+      H5Page.store => 'store/store.html',
+      H5Page.ludo => 'ludo.html',
+      H5Page.girlsParty => 'girls-party.html',
+      H5Page.greedyGirl => 'greedy-girl.html',
+      H5Page.voice => 'engine/room.html',
+      H5Page.rocketFly => 'rocket-fly.html',
+    };
+  }
+
+  static String urlFor(H5Page page) {
+    final String b = base;
+    final String path = switch (page) {
+      H5Page.vip => '/vip/vip.html',
+      H5Page.store => '/store/store.html',
+      H5Page.ludo => '/ludo.html',
+      H5Page.girlsParty => '/girls-party.html',
+      H5Page.greedyGirl => '/greedy-girl.html',
+      H5Page.voice => '/engine/room.html',
+      H5Page.rocketFly => '/rocket-fly.html',
+    };
+    // Fresh load every time: H5 lives on the backend (R2) and must update
+    // without a new APK. A timestamp makes each load a unique URL, so the
+    // WebView never serves a stale cached page (Vinay, 2026-12-03).
+    final String t = DateTime.now().millisecondsSinceEpoch.toString();
+    return '$b$path?t=$t';
+  }
+
+  static String titleFor(H5Page page) {
+    return switch (page) {
+      H5Page.vip => 'VIP',
+      H5Page.store => 'Store',
+      H5Page.ludo => 'Ludo',
+      H5Page.girlsParty => 'Girls Party',
+      H5Page.greedyGirl => 'Greedy Girl',
+      H5Page.voice => 'Voice Room',
+      H5Page.rocketFly => 'Rocket',
+    };
+  }
+}
+
+/// A bare H5 WebView (no Scaffold/AppBar) for embedding in an overlay,
+/// e.g. a game panel over the live room. The full-screen route below
+/// reuses the same widget.
+///
+/// When [state] is given and the page is the Store, the page gets a
+/// `DvxStore` JS bridge so its buttons really buy / equip / send / show
+/// the bag through the app's backend (the H5 page never sees the backend
+/// address or the session itself). The bridge answers through
+/// `window.__dvxStoreResult({...})` in the page.
+class H5WebView extends StatefulWidget {
+  const H5WebView({
+    super.key,
+    required this.page,
+    this.onLoadError,
+    this.state,
+    this.onContentTop,
+    this.queryParams,
+  });
+
+  final H5Page page;
+  final VoidCallback? onLoadError;
+  final AppState? state;
+
+  /// Extra query params for the page (e.g. rocket level for rocket-fly).
+  final Map<String, String>? queryParams;
+
+  /// Reports the top edge (px from the WebView top) of the page's
+  /// `.topbar` once the page lays out. The game overlay uses it to park
+  /// its close (X) button just above the game content — the game is
+  /// bottom-anchored inside the WebView, so the overlay top is far above
+  /// the game on tall phones. Null = caller does not need it.
+  final ValueChanged<double>? onContentTop;
+
+  @override
+  State<H5WebView> createState() => H5WebViewState();
+}
+
+class H5WebViewState extends State<H5WebView> {
+  late final WebViewController _controller;
+  bool _failed = false;
+  int _loadAttempts = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.transparent)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            unawaited(_reportContentTop());
+            // Layout settles once images/fonts arrive — measure again
+            // so the reported top is the final one.
+            Future<void>.delayed(const Duration(milliseconds: 800), () {
+              if (mounted) unawaited(_reportContentTop());
+            });
+          },
+          onWebResourceError: (WebResourceError error) {
+            if (error.isForMainFrame != true || _failed) return;
+            // The signed URL may have expired (120s window on a slow
+            // network) — mint a fresh one and retry before failing.
+            if (_loadAttempts < 3) {
+              unawaited(_loadPage());
+            } else {
+              _failed = true;
+              widget.onLoadError?.call();
+            }
+          },
+        ),
+      );
+    if (widget.page == H5Page.store && widget.state != null) {
+      _controller.addJavaScriptChannel(
+        'DvxStore',
+        onMessageReceived: (JavaScriptMessage message) {
+          _handleStoreMessage(message.message);
+        },
+      );
+    }
+    if ((widget.page == H5Page.girlsParty ||
+            widget.page == H5Page.greedyGirl) &&
+        widget.state != null) {
+      final platformController = _controller.platform;
+      if (platformController is AndroidWebViewController) {
+        unawaited(
+          platformController.setMediaPlaybackRequiresUserGesture(false),
+        );
+      }
+      _controller.addJavaScriptChannel(
+        'a',
+        onMessageReceived: (JavaScriptMessage message) {
+          _handleGameMessage(message.message);
+        },
+      );
+    }
+    unawaited(_loadPage());
+  }
+
+  /// Loads the page through a freshly minted signed URL (random one-time
+  /// path, 120s expiry, tied to the logged-in user). If minting fails or
+  /// the load fails, mints a fresh URL and retries — up to 3 attempts —
+  /// before reporting the error.
+  Future<void> _loadPage() async {
+    _loadAttempts++;
+    final String? signed = await const BackendApi().signH5Page(
+      key: H5Urls.keyFor(widget.page),
+    );
+    if (!mounted) return;
+    if (signed == null || signed.isEmpty) {
+      if (_loadAttempts < 3) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (mounted) unawaited(_loadPage());
+      } else if (!_failed) {
+        _failed = true;
+        widget.onLoadError?.call();
+      }
+      return;
+    }
+    final String? token = BackendApi.sessionToken;
+    final String t = DateTime.now().millisecondsSinceEpoch.toString();
+    final Uri signedUri = Uri.parse(signed);
+    final Uri url = signedUri.replace(
+      queryParameters: <String, String>{
+        ...signedUri.queryParameters,
+        if (token != null && token.trim().isNotEmpty) 'token': token.trim(),
+        't': t,
+        ...?widget.queryParams,
+      },
+    );
+    _controller.loadRequest(url);
+  }
+
+  /// Measures the page's `.topbar` top edge and reports it to
+  /// [H5WebView.onContentTop] (game overlay X placement). -1 = no topbar.
+  Future<void> _reportContentTop() async {
+    final callback = widget.onContentTop;
+    if (callback == null) return;
+    try {
+      final result = await _controller.runJavaScriptReturningResult(
+        "(function(){var el=document.querySelector('.topbar');"
+        "return el?el.getBoundingClientRect().top:-1;})()",
+      );
+      final top = (result as num?)?.toDouble();
+      if (mounted && top != null) callback(top);
+    } catch (_) {
+      // Measurement is best-effort; the caller falls back to the top.
+    }
+  }
+
+  @override
+  void didUpdateWidget(H5WebView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The controller is created once in initState, so when the overlay
+    // switches games (e.g. Greedy Girl -> Girls Party) the WebView must
+    // reload — otherwise the old page (and its video) stays on screen
+    // under the new title (Vinay, 2026-12-03: Girls Party showed a
+    // black broken video player instead of the game).
+    if (oldWidget.page != widget.page) {
+      _failed = false;
+      _loadAttempts = 0;
+      widget.onContentTop?.call(-1);
+      unawaited(_loadPage());
+    }
+  }
+
+  void _storeResult(Map<String, dynamic> result) {
+    if (!mounted) return;
+    final String payload = jsonEncode(result);
+    _controller.runJavaScript(
+      'window.__dvxStoreResult && window.__dvxStoreResult($payload);',
+    );
+  }
+
+  /// Push a live event into the page (Mr. Wrong, 2026-12-05). The page
+  /// defines window.__dvxLiveEvent to handle it; if it does not, the
+  /// call is a no-op. Used for game results on the game channel.
+  void pushLiveEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
+    final String payload = jsonEncode(event);
+    unawaited(
+      _controller.runJavaScript(
+        'window.__dvxLiveEvent && window.__dvxLiveEvent($payload);',
+      ),
+    );
+  }
+
+  Future<void> _handleStoreMessage(String raw) async {
+    final AppState? state = widget.state;
+    if (state == null) return;
+    late final Map<String, dynamic> msg;
+    try {
+      msg = jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+    final String req = (msg['req'] ?? '').toString();
+    final String action = (msg['action'] ?? '').toString();
+    final String itemId = (msg['item_id'] ?? '').toString();
+    final String itemName = (msg['item_name'] ?? '').toString();
+    try {
+      switch (action) {
+        case 'balance':
+          await state.refreshWallet(notify: false);
+          _storeResult(<String, dynamic>{
+            'req': req,
+            'ok': true,
+            'coins': state.coins,
+          });
+        case 'bag':
+          final Map<String, dynamic>? res = await state.backend.cosmetics(
+            userId: state.userId,
+          );
+          final List<dynamic> owned =
+              (res?['owned'] as List<dynamic>?) ?? <dynamic>[];
+          _storeResult(<String, dynamic>{
+            'req': req,
+            'ok': true,
+            'owned': owned,
+          });
+        case 'unequip':
+          if (itemId.isEmpty) {
+            _storeResult(<String, dynamic>{
+              'req': req,
+              'ok': false,
+              'error': 'no_item',
+            });
+            return;
+          }
+          final Map<String, dynamic>? removed = await state.backend
+              .unequipCosmetic(userId: state.userId, itemId: itemId);
+          await state.refreshCosmetics(notify: false);
+          _storeResult(<String, dynamic>{
+            'req': req,
+            'ok': removed?['ok'] == true,
+            'error': removed?['ok'] == true
+                ? null
+                : (removed?['error'] ?? 'failed').toString(),
+            'coins': state.coins,
+            'name': itemName,
+          });
+        case 'purchase':
+          if (itemId.isEmpty) {
+            _storeResult(<String, dynamic>{
+              'req': req,
+              'ok': false,
+              'error': 'no_item',
+            });
+            return;
+          }
+          final Map<String, dynamic>? bought = await state.backend
+              .purchaseCosmetic(userId: state.userId, itemId: itemId);
+          if (bought?['ok'] == true) {
+            await state.backend.equipCosmetic(
+              userId: state.userId,
+              itemId: itemId,
+            );
+            await state.refreshWallet(notify: false);
+            await state.refreshCosmetics(notify: false);
+            _storeResult(<String, dynamic>{
+              'req': req,
+              'ok': true,
+              'coins': state.coins,
+              'name': itemName,
+            });
+          } else {
+            final String error = (bought?['error'] ?? 'failed').toString();
+            if (error == 'already_owned') {
+              final Map<String, dynamic>? equipped = await state.backend
+                  .equipCosmetic(userId: state.userId, itemId: itemId);
+              await state.refreshCosmetics(notify: false);
+              _storeResult(<String, dynamic>{
+                'req': req,
+                'ok': equipped?['ok'] == true,
+                'error': equipped?['ok'] == true ? null : 'equip_failed',
+                'already_owned': true,
+                'coins': state.coins,
+                'name': itemName,
+              });
+            } else {
+              _storeResult(<String, dynamic>{
+                'req': req,
+                'ok': false,
+                'error': error,
+                'required_level': bought?['required_level'],
+                'coins': state.coins,
+                'name': itemName,
+              });
+            }
+          }
+        case 'send':
+          if (itemId.isEmpty) {
+            _storeResult(<String, dynamic>{
+              'req': req,
+              'ok': false,
+              'error': 'no_item',
+            });
+            return;
+          }
+          final String? recipient = await _askStoreRecipient(itemName);
+          if (recipient == null || recipient.isEmpty || !mounted) return;
+          if (recipient == state.userId || recipient == state.customVipId) {
+            _storeResult(<String, dynamic>{
+              'req': req,
+              'ok': false,
+              'error': 'self_recipient',
+            });
+            return;
+          }
+          final bool confirm = await _confirmStoreSend(itemName, recipient);
+          if (!confirm || !mounted) return;
+          final Map<String, dynamic>? sent = await state.backend
+              .purchaseCosmetic(
+                userId: state.userId,
+                itemId: itemId,
+                recipientUserId: recipient,
+              );
+          await state.refreshWallet(notify: false);
+          _storeResult(<String, dynamic>{
+            'req': req,
+            'ok': sent?['ok'] == true,
+            'error': sent?['ok'] == true
+                ? null
+                : (sent?['error'] ?? 'failed').toString(),
+            'required_level': sent?['required_level'],
+            'coins': state.coins,
+            'recipient': recipient,
+            'name': itemName,
+          });
+      }
+    } catch (_) {
+      _storeResult(<String, dynamic>{
+        'req': req,
+        'ok': false,
+        'error': 'failed',
+      });
+    }
+  }
+
+  void _gameResult(Map<String, dynamic> result) {
+    if (!mounted) return;
+    final String payload = jsonEncode(result);
+    _controller.runJavaScript(
+      'window.__dvxGameResult && window.__dvxGameResult($payload);',
+    );
+  }
+
+  Future<void> _handleGameMessage(String raw) async {
+    final AppState? state = widget.state;
+    if (state == null ||
+        !state.isAuthenticated ||
+        !state.backendConnected ||
+        state.userId.trim().isEmpty) {
+      _gameResult(<String, dynamic>{'ok': false, 'error': 'login_required'});
+      return;
+    }
+    Map<String, dynamic> msg;
+    try {
+      msg = jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      _gameResult(<String, dynamic>{'ok': false, 'error': 'invalid_request'});
+      return;
+    }
+    final String req = (msg['req'] ?? '').toString();
+    final String action = (msg['action'] ?? '').toString();
+    if (req.isEmpty || req.length > 80) {
+      _gameResult(<String, dynamic>{
+        'req': req,
+        'ok': false,
+        'error': 'invalid_request',
+      });
+      return;
+    }
+    final bool girls = widget.page == H5Page.girlsParty;
+    final bool greedy = widget.page == H5Page.greedyGirl;
+    if (!girls && !greedy) return;
+    try {
+      Map<String, dynamic>? result;
+      switch (action) {
+        case 'balance':
+          await state.refreshWallet(notify: false);
+          result = <String, dynamic>{'ok': true, 'coins': state.coins};
+          break;
+        case 'round':
+          result = girls
+              ? await state.backend.fruitPartyRound()
+              : await state.backend.greedyGirlRound();
+          break;
+        case 'my_bets':
+          result = girls
+              ? await state.backend.fruitPartyMyBets()
+              : await state.backend.greedyGirlMyBets();
+          break;
+        case 'history':
+          result = girls
+              ? await state.backend.fruitPartyHistory()
+              : await state.backend.greedyGirlHistory();
+          break;
+        case 'bet':
+          final String key = (msg['key'] ?? '').toString();
+          final int? amount = int.tryParse((msg['amount'] ?? '').toString());
+          final String requestId = (msg['request_id'] ?? '').toString();
+          const List<String> girlKeys = <String>[
+            'lemon',
+            'raspberry',
+            'kiwi',
+            'plum',
+            'banana',
+            'strawberry',
+            'watermelon',
+            'cherry',
+          ];
+          const List<String> foodKeys = <String>[
+            'tomato',
+            'broccoli',
+            'cucumber',
+            'carrot',
+            'hotdog',
+            'corn',
+            'lettuce',
+            'skewer',
+          ];
+          final List<String> validKeys = girls ? girlKeys : foodKeys;
+          final int maxBet = girls ? 125000 : 31250;
+          if (!validKeys.contains(key) ||
+              amount == null ||
+              amount <= 0 ||
+              amount > maxBet ||
+              requestId.isEmpty ||
+              requestId.length > 80) {
+            result = <String, dynamic>{'ok': false, 'error': 'invalid_bet'};
+            break;
+          }
+          result = girls
+              ? await state.backend.fruitPartyBet(
+                  userId: state.userId,
+                  fruitKey: key,
+                  amount: amount,
+                  requestId: requestId,
+                )
+              : await state.backend.greedyGirlBet(
+                  userId: state.userId,
+                  foodKey: key,
+                  amount: amount,
+                  requestId: requestId,
+                );
+          if (result?['ok'] == true) {
+            await state.refreshWallet(notify: false);
+            result = <String, dynamic>{...result!, 'coins': state.coins};
+          }
+          break;
+        default:
+          result = <String, dynamic>{
+            'ok': false,
+            'error': 'unsupported_action',
+          };
+      }
+      _gameResult(<String, dynamic>{
+        'req': req,
+        if (result != null) ...result,
+        'ok': result != null && result['ok'] != false,
+        if (result == null) 'error': 'server_unavailable',
+      });
+    } catch (_) {
+      _gameResult(<String, dynamic>{
+        'req': req,
+        'ok': false,
+        'error': 'request_failed',
+      });
+    }
+  }
+
+  Future<String?> _askStoreRecipient(String itemName) async {
+    final TextEditingController controller = TextEditingController();
+    final String? recipient = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Send $itemName'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: 'Recipient Tinni Star ID',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return recipient;
+  }
+
+  Future<bool> _confirmStoreSend(String itemName, String recipient) async {
+    final bool? confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirm gift'),
+        content: Text('Send $itemName to $recipient?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Send'),
+          ),
+        ],
+      ),
+    );
+    return confirm == true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return WebViewWidget(controller: _controller);
+  }
+}
+
+/// A bare WebView that loads any URL. Generic infrastructure for opening a
+/// web page by address — no page-specific logic, no JS bridge, no title.
+/// Use it when a page lives entirely on the web (H5) and the app only has
+/// to show it.
+class GenericWebView extends StatefulWidget {
+  const GenericWebView({super.key, required this.url, this.onLoadError});
+
+  final String url;
+  final VoidCallback? onLoadError;
+
+  @override
+  State<GenericWebView> createState() => GenericWebViewState();
+}
+
+class GenericWebViewState extends State<GenericWebView> {
+  late final WebViewController _controller;
+  bool _failed = false;
+  // H5 overlay page (Fix A2): show a spinner until the page finishes loading,
+  // so the overlay is never a blank box while the H5 + SVGA load.
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.transparent)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            if (mounted && _loading) setState(() => _loading = false);
+          },
+          onWebResourceError: (WebResourceError error) {
+            if (mounted && _loading) setState(() => _loading = false);
+            if (error.isForMainFrame == true && !_failed) {
+              _failed = true;
+              widget.onLoadError?.call();
+            }
+          },
+        ),
+      );
+    _controller.loadRequest(Uri.parse(widget.url));
+  }
+
+  @override
+  void didUpdateWidget(GenericWebView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _failed = false;
+      _loading = true;
+      _controller.loadRequest(Uri.parse(widget.url));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        WebViewWidget(controller: _controller),
+        if (_loading)
+          Container(
+            color: Colors.black.withValues(alpha: 0.35),
+            child: const Center(
+              child: CircularProgressIndicator(color: Color(0xFFFFD76A)),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A full-screen WebView that opens one H5 page.
+///
+/// If the page fails to load, [onLoadError] fires so the caller can fall
+/// back to the native screen (the bundled app version is kept as backup).
+class H5WebViewScreen extends StatefulWidget {
+  const H5WebViewScreen({
+    super.key,
+    required this.page,
+    this.onLoadError,
+    this.state,
+  });
+
+  final H5Page page;
+  final VoidCallback? onLoadError;
+  final AppState? state;
+
+  @override
+  State<H5WebViewScreen> createState() => _H5WebViewScreenState();
+}
+
+class _H5WebViewScreenState extends State<H5WebViewScreen> {
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(H5Urls.titleFor(widget.page))),
+      body: H5WebView(
+        page: widget.page,
+        onLoadError: widget.onLoadError,
+        state: widget.state,
+      ),
+    );
+  }
+}

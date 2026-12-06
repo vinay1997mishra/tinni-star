@@ -1,0 +1,498 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      api_origin:
+        description: "Tinni Star Worker public origin"
+        required: false
+        default: "https://tinni-star-api.mishrajii7991.workers.dev"
+        type: string
+
+permissions:
+  contents: write
+  statuses: write
+
+# Build APK on every main push so merged fixes are always shipped.
+concurrency:
+  group: tinni-star-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[apk]')
+    runs-on: ubuntu-latest
+    env:
+      TINNI_API_ORIGIN: ${{ inputs.api_origin || 'https://tinni-star-api.mishrajii7991.workers.dev' }}
+      ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      FIREBASE_ANDROID_CONFIG_JSON: ${{ secrets.FIREBASE_ANDROID_CONFIG_JSON }}
+      # Firebase Android config is injected from the repository secret at build time.
+      TINNISTAR_PUSH_CONFIGURED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mark APK build pending
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -f state=pending \
+            -f context=tinni-star/apk \
+            -f description="Tinni Star APK build is running"
+      - name: Free unused Android runner storage
+        run: |
+          sudo apt-get clean
+          sudo rm -rf /usr/share/dotnet /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo rm -rf "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images"
+          df -h /
+      - uses: subosito/flutter-action@v2
+        with:
+          # Pin the SDK version from the last successful Android build so CI
+          # does not stall while resolving the latest stable channel release.
+          flutter-version: '3.50.1'
+          cache: true
+
+      - name: Generate missing Android scaffold
+        working-directory: apps/mobile
+        run: |
+          cp -R lib /tmp/ts-lib
+          cp -R test /tmp/ts-test
+          cp pubspec.yaml /tmp/ts-pubspec.yaml
+          cp android/app/build.gradle.kts /tmp/ts-build.gradle.kts
+          cp android/app/src/main/AndroidManifest.xml /tmp/ts-manifest.xml
+          cp android/app/src/main/kotlin/com/tinnistar/app/MainActivity.kt /tmp/ts-main-activity.kt
+          cp android/app/src/main/kotlin/com/tinnistar/app/TinniStarRoomForegroundService.kt /tmp/ts-room-service.kt
+          cp android/app/src/main/kotlin/com/tinnistar/app/TinniStarMessagingService.kt /tmp/ts-messaging-service.kt
+          cp android/force-plugin-compile-sdk.gradle /tmp/ts-force-plugin-compile-sdk.gradle
+          flutter create --platforms=android --org com.tinnistar --project-name app .
+          cp /tmp/ts-force-plugin-compile-sdk.gradle android/force-plugin-compile-sdk.gradle
+          # Apply the plugin compileSdk compatibility override before Gradle
+          # evaluates Android plugin subprojects.
+          sed -i '1i apply(from = "force-plugin-compile-sdk.gradle")' android/build.gradle.kts
+          rm -rf lib test
+          cp -R /tmp/ts-lib lib
+          cp -R /tmp/ts-test test
+          cp /tmp/ts-pubspec.yaml pubspec.yaml
+          cp /tmp/ts-build.gradle.kts android/app/build.gradle.kts
+          cp /tmp/ts-manifest.xml android/app/src/main/AndroidManifest.xml
+          mkdir -p android/app/src/main/kotlin/com/tinnistar/app
+          cp /tmp/ts-main-activity.kt android/app/src/main/kotlin/com/tinnistar/app/MainActivity.kt
+          cp /tmp/ts-room-service.kt android/app/src/main/kotlin/com/tinnistar/app/TinniStarRoomForegroundService.kt
+          cp /tmp/ts-messaging-service.kt android/app/src/main/kotlin/com/tinnistar/app/TinniStarMessagingService.kt
+
+          # Replace Flutter's default launcher icon with the finalized
+          # launcher. Keep the source outside res/ so flutter create cannot
+          # overwrite it, then leave a single xxxhdpi resource for Android to
+          # downscale cleanly on lower-density devices.
+          find android/app/src/main/res -type f \( -name 'ic_launcher.png' -o -name 'ic_launcher.webp' \) -delete
+          mkdir -p android/app/src/main/res/mipmap-xxxhdpi
+          cp assets/branding/tinnistar_launcher.webp android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp
+
+      - name: Configure optional Firebase message push
+        working-directory: apps/mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "TINNISTAR_PUSH_CONFIGURED=false" >> "$GITHUB_ENV"
+          if [ -z "${FIREBASE_ANDROID_CONFIG_JSON:-}" ]; then
+            echo "Firebase Android config secret is not set; message push stays disabled."
+            exit 0
+          fi
+          mkdir -p android/app/src/main/res/values
+          node <<'NODE'
+          const fs = require('fs');
+          const raw = process.env.FIREBASE_ANDROID_CONFIG_JSON || '';
+          const config = JSON.parse(raw);
+          const clients = Array.isArray(config.client) ? config.client : [];
+          const client = clients.find((item) =>
+            item?.client_info?.android_client_info?.package_name === 'com.tinnistar.app'
+          ) || clients[0];
+          if (!client) throw new Error('Firebase Android client is missing');
+          const appId = String(client?.client_info?.mobilesdk_app_id || '').trim();
+          const apiKey = String(client?.api_key?.[0]?.current_key || '').trim();
+          const senderId = String(config?.project_info?.project_number || '').trim();
+          const projectId = String(config?.project_info?.project_id || '').trim();
+          const bucket = String(config?.project_info?.storage_bucket || '').trim();
+          if (!appId || !apiKey || !senderId || !projectId) {
+            throw new Error('Firebase Android config is incomplete');
+          }
+          const escapeXml = (value) => value
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+          const values = [
+            ['google_app_id', appId],
+            ['google_api_key', apiKey],
+            ['gcm_defaultSenderId', senderId],
+            ['project_id', projectId],
+          ];
+          if (bucket) values.push(['google_storage_bucket', bucket]);
+          const xml = [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<resources>',
+            ...values.map(([name, value]) =>
+              `    <string name="${name}" translatable="false">${escapeXml(value)}</string>`
+            ),
+            '</resources>',
+            '',
+          ].join('\n');
+          fs.writeFileSync(
+            'android/app/src/main/res/values/firebase_push.xml',
+            xml,
+          );
+          NODE
+          echo "TINNISTAR_PUSH_CONFIGURED=true" >> "$GITHUB_ENV"
+          echo "Firebase message push config generated for com.tinnistar.app."
+
+      - name: Dependencies
+        working-directory: apps/mobile
+        run: flutter pub get
+
+      - name: Analyze
+        working-directory: apps/mobile
+        run: flutter analyze --no-fatal-infos
+
+      - name: Tests
+        working-directory: apps/mobile
+        run: flutter test
+
+      - name: Prepare required Android NDK
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk_version="28.2.13676358"
+          ndk_folder="android-ndk-r28c"
+          ndk_zip_url="https://dl.google.com/android/repository/android-ndk-r28c-linux.zip"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          target="$sdk_root/ndk/$ndk_version"
+
+          if [ -f "$target/source.properties" ]; then
+            echo "NDK $ndk_version already installed."
+            exit 0
+          fi
+
+          # First use the Android SDK manager. If its cached archive is corrupt,
+          # fall back to a validated direct Google download instead of failing the APK.
+          if [ -x "$sdkmanager" ]; then
+            rm -rf "$target" "$sdk_root/.temp"/* 2>/dev/null || true
+            rm -rf "${HOME}/.android/cache" 2>/dev/null || true
+            mkdir -p "${HOME}/.android"
+            yes | "$sdkmanager" --licenses >/dev/null 2>&1 || true
+            if "$sdkmanager" --install "ndk;$ndk_version" &&
+               [ -f "$target/source.properties" ]; then
+              echo "NDK $ndk_version installed with sdkmanager."
+              exit 0
+            fi
+          fi
+
+          echo "sdkmanager NDK install failed; using validated direct download."
+          mkdir -p "$sdk_root/ndk"
+          archive="$RUNNER_TEMP/android-ndk-r28c-linux.zip"
+          extract_dir="$RUNNER_TEMP/android-ndk-r28c-extract"
+          for attempt in 1 2 3; do
+            echo "Direct NDK download attempt $attempt/3"
+            rm -f "$archive"
+            rm -rf "$extract_dir" "$target"
+            mkdir -p "$extract_dir"
+            if curl --fail --location --retry 5 --retry-delay 2 --retry-all-errors \
+                --output "$archive" "$ndk_zip_url" &&
+               unzip -tq "$archive" >/dev/null; then
+              unzip -q "$archive" -d "$extract_dir"
+              if [ -f "$extract_dir/$ndk_folder/source.properties" ]; then
+                mv "$extract_dir/$ndk_folder" "$target"
+                test -f "$target/source.properties"
+                echo "NDK $ndk_version installed from validated direct archive."
+                exit 0
+              fi
+            fi
+            sleep $((attempt * 4))
+          done
+
+          echo "NDK installation failed from both sdkmanager and direct download."
+          exit 1
+
+      - name: Prepare release signing
+        if: github.event_name != 'pull_request' && env.ANDROID_KEYSTORE_B64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != ''
+        run: |
+          KEYSTORE_PATH="$RUNNER_TEMP/tinni-star-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Build debug APK
+        if: env.ANDROID_KEYSTORE_PATH == ''
+        working-directory: apps/mobile
+        run: flutter build apk --debug --build-number "$GITHUB_RUN_NUMBER" --dart-define=TINNISTAR_API_ORIGIN="$TINNI_API_ORIGIN" --dart-define=TINNISTAR_PUSH_CONFIGURED="$TINNISTAR_PUSH_CONFIGURED"
+
+      - name: Build signed release APKs and Play Store bundle
+        if: env.ANDROID_KEYSTORE_PATH != ''
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          flutter clean
+          flutter pub get
+          BUILD_ARGS=(--release --build-number "$GITHUB_RUN_NUMBER" --dart-define=TINNISTAR_API_ORIGIN="$TINNI_API_ORIGIN" --dart-define=TINNISTAR_PUSH_CONFIGURED="$TINNISTAR_PUSH_CONFIGURED")
+
+          # Universal APK: one file for direct download on all supported ABIs.
+          flutter build apk "${BUILD_ARGS[@]}"
+
+          # ABI-split APKs: smaller downloads for phones that use one CPU ABI.
+          flutter build apk --split-per-abi "${BUILD_ARGS[@]}"
+
+          # Play Store bundle: Google Play generates device-specific APK splits.
+          flutter build appbundle "${BUILD_ARGS[@]}"
+
+      - name: Report APK and AAB sizes
+        if: env.ANDROID_KEYSTORE_PATH != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "### Tinni Star package sizes" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Package | Size |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---:|" >> "$GITHUB_STEP_SUMMARY"
+          for file in \
+            apps/mobile/build/app/outputs/flutter-apk/app-release.apk \
+            apps/mobile/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+            apps/mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            apps/mobile/build/app/outputs/flutter-apk/app-x86_64-release.apk \
+            apps/mobile/build/app/outputs/bundle/release/app-release.aab; do
+            test -f "$file"
+            size="$(du -h "$file" | cut -f1)"
+            echo "| $(basename "$file") | $size |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Print APK signing certificate fingerprint
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -u
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            apk_path="apps/mobile/build/app/outputs/flutter-apk/app-release.apk"
+            echo "APK type: signed release (stable signing key, if key is unchanged)"
+          else
+            apk_path="apps/mobile/build/app/outputs/flutter-apk/app-debug.apk"
+            echo "APK type: CI debug (fingerprint may change on the next build)"
+          fi
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$sdk_root" ] || [ ! -d "$sdk_root/build-tools" ]; then
+            sdk_root="/usr/local/lib/android/sdk"
+          fi
+          apksigner_path="$(find "$sdk_root/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$apksigner_path" ] || [ ! -x "$apksigner_path" ]; then
+            echo "Could not locate apksigner under $sdk_root; SHA-1 output skipped."
+            exit 0
+          fi
+          if [ ! -f "$apk_path" ]; then
+            echo "APK not found at $apk_path; SHA-1 output skipped."
+            exit 0
+          fi
+          cert_output="$("$apksigner_path" verify --print-certs "$apk_path" 2>&1)" || {
+            echo "$cert_output"
+            echo "Could not inspect APK certificate; SHA-1 output skipped."
+            exit 0
+          }
+          echo "$cert_output"
+          sha1="$(printf '%s\n' "$cert_output" | sed -nE 's/.*certificate SHA-1 digest: *([0-9A-Fa-f:]+).*/\1/p' | head -n 1)"
+          if [ -z "$sha1" ]; then
+            echo "SHA-1 line was not found in apksigner output."
+            exit 0
+          fi
+          echo "APK_SIGNING_SHA1=$sha1"
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinniStar-APK-${{ github.run_number }}
+          path: |
+            apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
+            apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+            apps/mobile/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            apps/mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            apps/mobile/build/app/outputs/flutter-apk/app-x86_64-release.apk
+            apps/mobile/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish APK to rolling GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            apk="apps/mobile/build/app/outputs/flutter-apk/app-release.apk"
+            asset_name="TinniStar-latest-release.apk"
+          else
+            apk="apps/mobile/build/app/outputs/flutter-apk/app-debug.apk"
+            asset_name="TinniStar-latest-debug.apk"
+          fi
+          test -f "$apk"
+          if ! gh release view tinni-star-latest >/dev/null 2>&1; then
+            gh release create tinni-star-latest               --title "Tinni Star Latest APK"               --notes "Rolling latest APK build from main. Asset is replaced on each successful build."
+          fi
+          cp "$apk" "$RUNNER_TEMP/$asset_name"
+
+          # Publish the ABI-specific installers and Play Store AAB alongside
+          # the universal APK. Missing outputs fail the release rather than
+          # silently publishing an incomplete set.
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            out="apps/mobile/build/app/outputs/flutter-apk"
+            bundle="apps/mobile/build/app/outputs/bundle/release/app-release.aab"
+            test -f "$out/app-release.apk"
+            test -f "$out/app-arm64-v8a-release.apk"
+            test -f "$out/app-armeabi-v7a-release.apk"
+            test -f "$out/app-x86_64-release.apk"
+            test -f "$bundle"
+            cp "$out/app-release.apk" "$RUNNER_TEMP/TinniStar-latest-release.apk"
+            cp "$out/app-arm64-v8a-release.apk" "$RUNNER_TEMP/TinniStar-arm64-v8a-release.apk"
+            cp "$out/app-armeabi-v7a-release.apk" "$RUNNER_TEMP/TinniStar-armeabi-v7a-release.apk"
+            cp "$out/app-x86_64-release.apk" "$RUNNER_TEMP/TinniStar-x86_64-release.apk"
+            cp "$bundle" "$RUNNER_TEMP/TinniStar-latest-release.aab"
+          fi
+
+          # GitHub can return HTTP 5xx while deleting an existing release asset
+          # during --clobber. Repeated clobber calls hit the same broken asset ID.
+          # If retries fail, recreate the rolling Release (not the git tag), then
+          # upload the freshly built APK to the clean release.
+          uploaded=false
+          for attempt in 1 2 3; do
+            echo "Release APK upload attempt $attempt/3"
+            if gh release upload tinni-star-latest "$RUNNER_TEMP/$asset_name" --clobber; then
+              uploaded=true
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
+          done
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            gh release upload tinni-star-latest \
+              "$RUNNER_TEMP/TinniStar-arm64-v8a-release.apk" \
+              "$RUNNER_TEMP/TinniStar-armeabi-v7a-release.apk" \
+              "$RUNNER_TEMP/TinniStar-x86_64-release.apk" \
+              "$RUNNER_TEMP/TinniStar-latest-release.aab" \
+              --clobber
+          fi
+          if [ "$uploaded" != true ]; then
+            echo "Existing release asset could not be replaced; recreating rolling Release."
+            release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/tinni-star-latest" --jq .id)"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id"
+            gh release create tinni-star-latest \
+              --title "Tinni Star Latest APK" \
+              --notes "Rolling latest APK build from main. Asset is replaced on each successful build."
+            gh release upload tinni-star-latest "$RUNNER_TEMP/$asset_name"
+            if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+              gh release upload tinni-star-latest \
+                "$RUNNER_TEMP/TinniStar-arm64-v8a-release.apk" \
+                "$RUNNER_TEMP/TinniStar-armeabi-v7a-release.apk" \
+                "$RUNNER_TEMP/TinniStar-x86_64-release.apk" \
+                "$RUNNER_TEMP/TinniStar-latest-release.aab"
+            fi
+          fi
+
+      - name: Mark APK build success
+        if: success() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -f state=success \
+            -f context=tinni-star/apk \
+            -f description="Tinni Star APK published" \
+            -f target_url="https://github.com/${GITHUB_REPOSITORY}/releases/tag/tinni-star-latest"
+
+      - name: Mark APK build failure
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -f state=failure \
+            -f context=tinni-star/apk \
+            -f description="Tinni Star APK build failed"
+
+
+  direct-apk-alias:
+    needs: android
+    if: github.event_name == 'push' && needs.android.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Mark direct APK pending
+        shell: bash
+        run: |
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -f state=pending \
+            -f context=tinni-star/direct-apk \
+            -f description="Preparing direct APK link"
+
+      - name: Publish stable direct APK alias
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ts-apk"
+          gh release download tinni-star-latest \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "TinniStar-latest-*.apk" \
+            --dir "$RUNNER_TEMP/ts-apk" \
+            --clobber
+          apk="$(find "$RUNNER_TEMP/ts-apk" -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          test -n "$apk"
+          cp "$apk" "$RUNNER_TEMP/TinniStar-latest.apk"
+
+          # If replacing the alias hits a persistent GitHub asset API 5xx,
+          # preserve the primary APK locally, recreate the Release, then publish
+          # both assets without clobbering the broken asset IDs.
+          uploaded=false
+          for attempt in 1 2 3; do
+            echo "Direct APK alias upload attempt $attempt/3"
+            if gh release upload tinni-star-latest \
+              "$RUNNER_TEMP/TinniStar-latest.apk" \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber; then
+              uploaded=true
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
+          done
+          if [ "$uploaded" != true ]; then
+            echo "Alias replacement failed; rebuilding rolling Release with both APK assets."
+            release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/tinni-star-latest" --jq .id)"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id"
+            gh release create tinni-star-latest \
+              --title "Tinni Star Latest APK" \
+              --notes "Rolling latest APK build from main. Asset is replaced on each successful build."
+            gh release upload tinni-star-latest "$RUNNER_TEMP/ts-apk/$(basename "$apk")"
+            gh release upload tinni-star-latest "$RUNNER_TEMP/TinniStar-latest.apk"
+          fi
+
+      - name: Mark direct APK success
+        if: success()
+        shell: bash
+        run: |
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -f state=success \
+            -f context=tinni-star/direct-apk \
+            -f description="Direct APK is ready" \
+            -f target_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/tinni-star-latest/TinniStar-latest.apk"
+
+      - name: Mark direct APK failure
+        if: failure()
+        shell: bash
+        run: |
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -f state=failure \
+            -f context=tinni-star/direct-apk \
+            -f description="Direct APK alias failed"

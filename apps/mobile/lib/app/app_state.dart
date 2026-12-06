@@ -1,0 +1,1783 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../call/call_ringtone.dart';
+import '../i18n/tinnistar_localization.dart';
+import '../infra/backend_api.dart';
+import '../infra/local_message_cache.dart';
+import '../ui/tinni_style.dart';
+import '../vip/vip_policy.dart';
+
+class RoomSummary {
+  const RoomSummary({
+    required this.id,
+    required this.name,
+    required this.ownerName,
+    required this.ownerUserId,
+    required this.online,
+    this.displayId,
+    this.seatCount = 12,
+    this.avatarKey,
+    this.partyMode = 'Friends-making Party',
+    this.roomMode = 'voice',
+    this.vipOnlyLevel = 0,
+  });
+
+  final String id;
+  final String? displayId;
+  String get roomNumber =>
+      displayId?.trim().isNotEmpty == true ? displayId!.trim() : id;
+  final String name;
+  final String ownerName;
+  final String ownerUserId;
+  final int online;
+  final int seatCount;
+  final String? avatarKey;
+  final String partyMode;
+  final String roomMode;
+
+  /// VIP-only entry threshold: 0 = open to everyone, 1 = VIP1+,
+  /// 5 = VIP5+ (Vinay, 2026-11-20).
+  final int vipOnlyLevel;
+}
+
+class DirectMessage {
+  const DirectMessage({
+    required this.id,
+    required this.name,
+    required this.preview,
+    this.unread = 0,
+    this.muted = false,
+    this.avatarKey,
+    this.createdAt = 0,
+  });
+
+  /// One inbox row from GET /api/messages/inbox. The server is the
+  /// source of truth for both the unread count and the muted flag —
+  /// the count comes from unread direct_messages, the flag from the
+  /// user's message-mute list, so no extra round-trip is needed.
+  factory DirectMessage.fromRow(Map<String, dynamic> row) =>
+      DirectMessage(
+        id: row['id']?.toString() ?? '',
+        name: row['name']?.toString() ?? 'User',
+        preview: row['preview']?.toString() ?? '',
+        unread: int.tryParse(row['unread']?.toString() ?? '') ?? 0,
+        muted: row['muted'] == true ||
+            row['muted'] == 1 ||
+            row['muted']?.toString() == '1',
+        avatarKey: row['avatar_key']?.toString(),
+        createdAt: int.tryParse(row['created_at']?.toString() ?? '') ?? 0,
+      );
+
+  final String id;
+  final String name;
+  final String preview;
+  final int unread;
+
+  /// True when the user muted messages from this person (inbox
+  /// long-press menu): messages still arrive, only the push is silent.
+  final bool muted;
+  final String? avatarKey;
+  final int createdAt;
+}
+
+class AppState extends ChangeNotifier {
+  AppState() {
+    // Mid-session connectivity (full-app audit 2026-11-20): BackendApi
+    // reports every transport failure/success, so backendConnected
+    // flips the moment the network drops instead of only at login.
+    // Guards flip only on change, so a healthy session never spams
+    // listeners. _disposed keeps a late report from notifying a dead
+    // state (tests create throwaway AppStates).
+    BackendApi.onConnectivityChanged = (connected) {
+      if (_disposed || backendConnected == connected) return;
+      backendConnected = connected;
+      notifyListeners();
+    };
+  }
+
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  // Persist the signed-in account so normal app restarts do not return to Login.
+  static const String _sessionTokenKey = 'tinnistar.session_token';
+  static const String _sessionProviderKey = 'tinnistar.session_provider';
+  static const String _sessionUserIdKey = 'tinnistar.session_user_id';
+  static const String _sessionDisplayNameKey = 'tinnistar.session_display_name';
+  static const String _sessionDateOfBirthKey = 'tinnistar.session_date_of_birth';
+  static const String _deviceKeyPref = 'tinnistar.device_key';
+
+  final BackendApi backend = const BackendApi();
+
+  String userId = '91000001';
+  String publicId = '9100001';
+  String displayName = 'Tinni Star User';
+  String userRole = 'user';
+  /// Role-tag slug the owner assigned to this ID in the Owner Panel
+  /// (e.g. 'coin-seller'), from the profile endpoint's `role_tag`.
+  /// Null = no tag assigned; the tag shows only when this is set.
+  String? userRoleTag;
+  String? avatarKey;
+  String? dateOfBirth;
+  String countryCode = '';
+  String countryName = '';
+  String flagEmoji = '';
+  String gender = '';
+  String bio = '';
+  int ageChangeCount = 0;
+  int countryChangeCount = 0;
+  int genderChangeCount = 0;
+  int get ageChangesRemaining => (3 - ageChangeCount).clamp(0, 3).toInt();
+  int get countryChangesRemaining => (3 - countryChangeCount).clamp(0, 3).toInt();
+  int get genderChangesRemaining => (3 - genderChangeCount).clamp(0, 3).toInt();
+  final ValueNotifier<String> languagePreference = ValueNotifier<String>('English');
+  String? sessionToken;
+  String? authProvider;
+  bool backendConnected = false;
+  bool isInitializing = true;
+  bool isAuthenticated = false;
+  // True only when a signed-in account is missing required profile fields.
+  // Existing complete profiles proceed straight to HomeShell.
+  bool needsProfileSetup = false;
+  bool signingIn = false;
+  bool googleSignInReady = false;
+  bool _googleInitialized = false;
+  bool _loginLanguageSelected = false;
+  String? authError;
+  String? _googleWebClientId;
+
+  int coins = 0;
+  int diamonds = 120;
+
+  bool weeklySignInReady = false;
+  bool weeklySignInLoading = false;
+  bool weeklySignInClaimedToday = false;
+  int weeklySignInDay = 1;
+  int weeklySignInClaimedThrough = 0;
+  int weeklySignInLastReward = 0;
+  int weeklySignInLastClaimedDay = 0;
+  String? weeklySignInError;
+  int idLevel = 0;
+  int idLevelExp = 0;
+  int idLevelExpToNext = 10000;
+  String? activeFrameId;
+  String? activeFrameAssetKey;
+  String? activeVehicleId;
+  final Map<String, String> activeCosmetics = <String, String>{};
+
+  String? activeCosmetic(String kind) => activeCosmetics[kind];
+  int vipLevel = 0;
+  double vipExpBalance = 0;
+  int vipTotalReceivedCoins = 0;
+  int vipFreeSayHiRemaining = VipPolicy.freeSayHiUses;
+  int dailyRewardAmount = 0;
+  bool dailyRewardClaimedToday = false;
+  bool dailyRewardEligible = false;
+  bool dailyRewardReady = false;
+  int dailyRewardClaimedCoins = 0;
+  bool dailyRewardLoading = false;
+  // Welcome pack (Vinay, 2026-11-24): a new user's VIP1 trial grant
+  // (source "welcome_pack", 15 days). Ready while the grant is the
+  // effective level; seen is a per-user local flag so the pop-up
+  // shows once, not on every app open during the 15 days.
+  bool welcomePackReady = false;
+  DateTime? welcomePackExpiresAt;
+  bool welcomePackSeen = false;
+  DateTime? vipActiveUntil;
+  String? customVipId;
+  String? vipError;
+  final Map<String, bool> vipPreferences = <String, bool>{};
+  bool get vipAnonymousEverywhere =>
+      hasVipPrivilege('anonymous_everywhere') &&
+      (vipPreferences['anonymous_everywhere'] ?? false);
+
+  bool get vipIsActive =>
+      vipLevel > 0 &&
+      (vipActiveUntil == null || vipActiveUntil!.isAfter(DateTime.now()));
+
+  bool hasVipPrivilege(String id) {
+    if (!vipIsActive) return false;
+    for (final privilege in VipPolicy.privileges) {
+      if (privilege.id == id) return privilege.isUnlockedAt(vipLevel);
+    }
+    return false;
+  }
+
+  final List<Map<String, dynamic>> walletLedger = <Map<String, dynamic>>[];
+
+  // Only server-confirmed rooms or the owner's cached room belong in live UI.
+  // Starting with demo rooms can show fake people/rooms during network failures.
+  final List<RoomSummary> rooms = <RoomSummary>[];
+
+  RoomSummary? minimizedRoom;
+  VoidCallback? minimizedRoomResume;
+  Future<void> Function()? minimizedRoomClose;
+
+  final List<DirectMessage> messages = <DirectMessage>[];
+
+  // Call mute + ringtone (Vinay, 2026-11-21): mute all incoming calls,
+  // mute calls from selected persons, pick the caller tune. The server
+  // is the source of truth (survives reinstall); the ringtone choice
+  // is also mirrored to SharedPreferences so the native FCM service
+  // can play the selected tone while the app is closed.
+  static const String callRingtonePrefKey = 'dvx.call.ringtone';
+  bool callMuteAll = false;
+  String callRingtoneId = defaultCallRingtoneId;
+  final Set<String> mutedCallUserIds = <String>{};
+
+  void showMinimizedRoom({
+    required RoomSummary room,
+    required VoidCallback onResume,
+    required Future<void> Function() onClose,
+  }) {
+    minimizedRoom = room;
+    minimizedRoomResume = onResume;
+    minimizedRoomClose = onClose;
+    notifyListeners();
+  }
+
+  void clearMinimizedRoom({String? roomId}) {
+    if (roomId != null && minimizedRoom?.id != roomId) return;
+    minimizedRoom = null;
+    minimizedRoomResume = null;
+    minimizedRoomClose = null;
+    notifyListeners();
+  }
+
+  Future<void> initialize() async {
+    isInitializing = true;
+    authError = null;
+    notifyListeners();
+
+    try {
+      await _ensureDeviceKey();
+      final localPrefs = await SharedPreferences.getInstance();
+      final savedLoginLanguage = localPrefs.getString('dvx.language')?.trim() ?? '';
+      if (tinniStarIsSupportedLanguage(savedLoginLanguage)) {
+        setLanguagePreference(savedLoginLanguage);
+      }
+      if (!backend.configured) {
+        authError = 'Server is not configured.';
+        return;
+      }
+
+      // A temporary profile/API failure must not abort the rest of startup or
+      // replace the real Google sign-in error with a generic restore error.
+      try {
+        final restored = await _restorePersistedSession();
+        if (restored) return;
+      } catch (error) {
+        BackendApi.sessionToken = null;
+        debugPrint('Tinni Star persisted session could not be checked: $error');
+      }
+
+    } on GoogleSignInException catch (error) {
+      authError = _googleSignInErrorMessage(error);
+      debugPrint(
+        'Tinni Star Google Sign-In initialization failed: '
+        '${error.code} ${error.description ?? ''}',
+      );
+    } catch (error) {
+      authError =
+          'Could not connect to Tinni Star. Check your internet connection and try again.';
+      debugPrint('Tinni Star startup/auth check failed: $error');
+    } finally {
+      isInitializing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _ensureDeviceKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    var value = prefs.getString(_deviceKeyPref)?.trim() ?? '';
+    if (value.isEmpty) {
+      final random = Random.secure();
+      final bytes = List<int>.generate(24, (_) => random.nextInt(256));
+      value = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      await prefs.setString(_deviceKeyPref, value);
+    }
+    BackendApi.deviceKey = value;
+  }
+
+  Future<bool> _restorePersistedSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_sessionTokenKey)?.trim() ?? '';
+    final provider = prefs.getString(_sessionProviderKey)?.trim() ?? '';
+    final savedUserId = prefs.getString(_sessionUserIdKey)?.trim() ?? '';
+    if (savedUserId.isEmpty || provider.isEmpty) return false;
+
+    if (token.isNotEmpty) {
+      BackendApi.sessionToken = token;
+
+      // Refresh first so closing/reopening the app never turns a normal
+      // 7-day access-token expiry into a logout or a new user ID.
+      final refreshed = await backend.refreshSession(token: token);
+      final refreshedProvider =
+          refreshed?['provider']?.toString().trim() ?? '';
+      if (refreshed?['ok'] == true &&
+          refreshed?['token'] is String &&
+          refreshed?['user'] is Map) {
+        return _applySession(
+          <String, dynamic>{
+            'token': refreshed!['token'],
+            'user': Map<String, dynamic>.from(refreshed['user'] as Map),
+          },
+          provider: refreshedProvider.isNotEmpty ? refreshedProvider : provider,
+          notify: false,
+        );
+      }
+
+      // If refresh is temporarily unreachable, an unexpired token may still
+      // restore normally. Never erase the saved login for a network/API hiccup.
+      final profile = await backend.userProfile(userId: savedUserId);
+      final user = profile?['user'];
+      if (profile?['ok'] == true && user is Map) {
+        return _applySession(
+          <String, dynamic>{
+            'token': token,
+            'user': Map<String, dynamic>.from(user),
+          },
+          provider: provider,
+          notify: false,
+        );
+      }
+
+      final refreshError = refreshed?['error']?.toString().trim() ?? '';
+      final profileError = profile?['error']?.toString().trim() ?? '';
+      const terminalErrors = <String>{
+        'user_not_found',
+        'invalid_session',
+        'session_expired',
+        'unauthorized',
+        'forbidden',
+        'user_banned',
+        'user_suspended',
+      };
+      final refreshIsTerminal = terminalErrors.contains(refreshError);
+      final profileIsTerminal = terminalErrors.contains(profileError);
+      if (refreshed == null &&
+          profile == null ||
+          (!refreshIsTerminal && !profileIsTerminal)) {
+        throw StateError('Session restore temporarily unavailable');
+      }
+      // Only a confirmed invalid/revoked account or token is cleared.
+      BackendApi.sessionToken = null;
+    }
+
+    await _clearPersistedSession();
+    return false;
+  }
+
+  Future<void> _persistSession() async {
+    final token = sessionToken?.trim() ?? '';
+    final provider = authProvider?.trim() ?? '';
+    if (token.isEmpty || provider.isEmpty || userId.trim().isEmpty) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_sessionTokenKey, token);
+    await prefs.setString(_sessionProviderKey, provider);
+    await prefs.setString(_sessionUserIdKey, userId);
+    await prefs.setString(_sessionDisplayNameKey, displayName);
+    final dob = dateOfBirth?.trim() ?? '';
+    if (dob.isEmpty) {
+      await prefs.remove(_sessionDateOfBirthKey);
+    } else {
+      await prefs.setString(_sessionDateOfBirthKey, dob);
+    }
+  }
+
+  Future<void> _clearPersistedSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_sessionTokenKey);
+    await prefs.remove(_sessionProviderKey);
+    await prefs.remove(_sessionUserIdKey);
+    await prefs.remove(_sessionDisplayNameKey);
+    await prefs.remove(_sessionDateOfBirthKey);
+  }
+
+  Future<bool> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    if (signingIn) return false;
+    signingIn = true;
+    authError = null;
+    notifyListeners();
+    try {
+      final session = await backend.startEmailSession(
+        email: email,
+        password: password,
+      );
+      final code = session?['error']?.toString();
+      if (session?['ok'] != true) {
+        authError = switch (code) {
+          'invalid_email_or_password' => 'Email or Tinni Star password is incorrect.',
+          'user_banned' => 'This account is banned.',
+          'user_suspended' => 'This account is suspended.',
+          _ => 'Email login could not be completed.',
+        };
+        return false;
+      }
+      return await _applySession(session, provider: 'email');
+    } catch (_) {
+      authError = 'Email login could not connect to Tinni Star.';
+      return false;
+    } finally {
+      signingIn = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> completeEmailSignup({
+    required String setupToken,
+    required String password,
+    required String name,
+    required String dateOfBirthValue,
+  }) async {
+    if (signingIn) return false;
+    signingIn = true;
+    authError = null;
+    notifyListeners();
+    try {
+      final session = await backend.completeEmailPassword(
+        setupToken: setupToken,
+        password: password,
+        displayName: name,
+        dateOfBirth: dateOfBirthValue,
+      );
+      final code = session?['error']?.toString();
+      if (session?['ok'] != true) {
+        authError = switch (code) {
+          'setup_token_expired' => 'Email verification expired. Verify the OTP again.',
+          'email_already_registered' => 'This email already has a Tinni Star ID.',
+          'password_length' => 'Password must be at least 8 characters.',
+          _ => 'Email account could not be created.',
+        };
+        return false;
+      }
+      return await _applySession(session, provider: 'email');
+    } catch (_) {
+      authError = 'Email account could not be created.';
+      return false;
+    } finally {
+      signingIn = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> signInWithGoogle() async {
+    if (signingIn) return false;
+    signingIn = true;
+    authError = null;
+    notifyListeners();
+
+    try {
+      if (!await _ensureGoogleSignInInitialized()) {
+        return false;
+      }
+
+      if (!GoogleSignIn.instance.supportsAuthenticate()) {
+        authError = 'Google Login is not supported on this device.';
+        return false;
+      }
+
+      final account = await GoogleSignIn.instance.authenticate();
+      return await _completeGoogleSignIn(account);
+    } on GoogleSignInException catch (error) {
+      authError = _googleSignInErrorMessage(error);
+      debugPrint(
+        'Tinni Star Google Sign-In failed: '
+        '${error.code} ${error.description ?? ''}',
+      );
+      return false;
+    } catch (error) {
+      authError = 'Google Login failed. Please try again.';
+      debugPrint('Tinni Star Google Sign-In failed: $error');
+      return false;
+    } finally {
+      signingIn = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> bindGoogleAccount() async {
+    if (!isAuthenticated || signingIn) return false;
+    signingIn = true;
+    authError = null;
+    notifyListeners();
+    try {
+      if (!await _ensureGoogleSignInInitialized()) return false;
+      if (!GoogleSignIn.instance.supportsAuthenticate()) {
+        authError = 'Google Login is not supported on this device.';
+        return false;
+      }
+      final account = await GoogleSignIn.instance.authenticate();
+      final idToken = account.authentication.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        authError = 'Google did not return a valid sign-in token.';
+        return false;
+      }
+      final result = await backend.bindGoogleIdentity(idToken: idToken);
+      if (result?['ok'] != true) {
+        final code = result?['error']?.toString();
+        authError = switch (code) {
+          'google_account_already_bound' =>
+            'This Google account is already linked to another Tinni Star ID.',
+          'user_already_bound_to_google' =>
+            'This Tinni Star ID is already linked to another Google account.',
+          'google_auth_not_configured' =>
+            'Google Login is not configured on the server yet.',
+          _ => 'Google account could not be linked.',
+        };
+        return false;
+      }
+      authProvider = 'google';
+      await _persistSession();
+      return true;
+    } on GoogleSignInException catch (error) {
+      authError = _googleSignInErrorMessage(error);
+      return false;
+    } catch (_) {
+      authError = 'Google account could not be linked.';
+      return false;
+    } finally {
+      signingIn = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> _ensureGoogleSignInInitialized() async {
+    if (_googleInitialized) {
+      googleSignInReady = true;
+      return true;
+    }
+
+    final config = await backend.googleAuthConfig();
+    _googleWebClientId = config?['google_web_client_id']?.toString().trim();
+    if (_googleWebClientId == null || _googleWebClientId!.isEmpty) {
+      googleSignInReady = false;
+      authError = 'Google Login is not configured on the server yet.';
+      return false;
+    }
+
+    await GoogleSignIn.instance.initialize(
+      serverClientId: _googleWebClientId,
+    );
+    _googleInitialized = true;
+    googleSignInReady = true;
+    return true;
+  }
+
+  String _googleSignInErrorMessage(GoogleSignInException error) {
+    final description = error.description?.trim();
+    final detail = description == null || description.isEmpty
+        ? ''
+        : ' ($description)';
+
+    return switch (error.code) {
+      GoogleSignInExceptionCode.canceled =>
+        'Google Login could not be completed. Please try again$detail',
+      GoogleSignInExceptionCode.clientConfigurationError =>
+        'Google Login is temporarily unavailable. Please try again later$detail',
+      GoogleSignInExceptionCode.providerConfigurationError =>
+        'Google Login is temporarily unavailable on this device$detail',
+      GoogleSignInExceptionCode.interrupted =>
+        'Google Login was interrupted before it could finish$detail',
+      GoogleSignInExceptionCode.uiUnavailable =>
+        'Google Login UI could not be opened$detail',
+      _ => 'Google Login failed$detail',
+    };
+  }
+
+
+  Future<bool> _completeGoogleSignIn(
+    GoogleSignInAccount account, {
+    bool notify = true,
+  }) async {
+    final idToken = account.authentication.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      authError = 'Google did not return a valid sign-in token.';
+      if (notify) notifyListeners();
+      return false;
+    }
+
+    final session = await backend.startGoogleSession(idToken: idToken);
+    final backendError = session?['error']?.toString().trim() ?? '';
+    if (backendError.isNotEmpty) {
+      debugPrint('Tinni Star Google session rejected: $backendError');
+      authError = switch (backendError) {
+        'session_secret_not_configured' =>
+          'Login server setup is incomplete. Please try again after the server update.',
+        'google_auth_not_configured' =>
+          'Google Login is not configured on the server yet.',
+        'invalid_google_audience' =>
+          'Google Login configuration does not match this app build.',
+        'invalid_google_token' =>
+          'Google sign-in token was rejected. Please sign in again.',
+        'google_identity_conflict' =>
+          'This email ID is linked to a different Google account. Sign in with the original Google account or use Email / Gmail Login.',
+        'google_email_not_verified' =>
+          'This Google account email is not verified.',
+        'google_session_storage_failed' =>
+          'Login storage is being repaired on the server. Please try again.',
+        'google_session_policy_failed' =>
+          'Login reached the server but account checks could not finish.',
+        'google_session_token_failed' =>
+          'Login reached the server but the session token could not be created.',
+        'user_banned' =>
+          'This account is banned.',
+        'user_suspended' =>
+          'This account is suspended.',
+        _ => 'Google Login reached the server, but the session could not be created.',
+      };
+      if (notify) notifyListeners();
+      return false;
+    }
+    return _applySession(session, provider: 'google', notify: notify);
+  }
+
+  Future<bool> _applySession(
+    Map<String, dynamic>? session, {
+    required String provider,
+    bool notify = true,
+  }) async {
+    final token = session?['token']?.toString();
+    final user = session?['user'];
+
+    if (token == null || token.isEmpty || user is! Map) {
+      authError = 'Login could not be completed.';
+      backendConnected = false;
+      isAuthenticated = false;
+      if (notify) notifyListeners();
+      return false;
+    }
+
+    sessionToken = token;
+    BackendApi.sessionToken = token;
+    authProvider = provider;
+    backendConnected = true;
+    isAuthenticated = true;
+
+    userId = user['id']?.toString() ?? userId;
+    final incomingPublicId = user['public_id']?.toString().trim() ?? '';
+    if ((incomingPublicId.length == 7 || incomingPublicId.length == 8) &&
+        int.tryParse(incomingPublicId) != null &&
+        !incomingPublicId.startsWith('0')) {
+      // Keep the stored value canonical so legacy room references still resolve.
+      publicId = incomingPublicId;
+    }
+    displayName = user['display_name']?.toString() ?? displayName;
+    userRole = user['role']?.toString() ?? userRole;
+    userRoleTag = user['role_tag']?.toString();
+    avatarKey = user['avatar_key']?.toString();
+    dateOfBirth = user['date_of_birth']?.toString();
+    countryCode = user['country_code']?.toString().trim() ?? '';
+    countryName = user['country_name']?.toString().trim() ?? '';
+    flagEmoji = user['flag_emoji']?.toString().trim() ?? '';
+    gender = user['gender']?.toString().trim().toLowerCase() ?? '';
+    bio = user['bio']?.toString().trim() ?? '';
+    ageChangeCount =
+        int.tryParse(user['age_change_count']?.toString() ?? '') ?? 0;
+    countryChangeCount =
+        int.tryParse(user['country_change_count']?.toString() ?? '') ?? 0;
+    genderChangeCount =
+        int.tryParse(user['gender_change_count']?.toString() ?? '') ?? 0;
+    final preLoginLanguage =
+        _loginLanguageSelected ? languagePreference.value.trim() : '';
+    var restoredLanguage = preLoginLanguage.isNotEmpty
+        ? preLoginLanguage
+        : (user['language']?.toString().trim() ?? '');
+    if (!tinniStarIsSupportedLanguage(restoredLanguage)) {
+      restoredLanguage =
+          (await SharedPreferences.getInstance()).getString('dvx.language') ??
+              'English';
+    }
+    setLanguagePreference(restoredLanguage);
+    if (preLoginLanguage.isNotEmpty) {
+      _loginLanguageSelected = false;
+      // Do not hold first login behind a preference-sync request.
+      unawaited(() async {
+        try {
+          await backend.setUserLanguage(
+            userId: userId,
+            language: restoredLanguage,
+          );
+          await (await SharedPreferences.getInstance())
+              .setString('dvx.language', restoredLanguage);
+        } catch (error) {
+          debugPrint('Tinni Star login language could not be synced: $error');
+        }
+      }());
+    }
+    if (dateOfBirth == null || dateOfBirth!.trim().isEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      dateOfBirth = prefs.getString(_sessionDateOfBirthKey);
+    }
+    final profileSetupFlag = user['profile_setup_required'];
+    final googleProfileSetupRequired = provider == 'google' &&
+        (session?['needs_profile_setup'] == true ||
+            profileSetupFlag == true ||
+            profileSetupFlag == 1 ||
+            profileSetupFlag?.toString() == '1');
+    needsProfileSetup = provider == 'google'
+        ? googleProfileSetupRequired
+        : (dateOfBirth?.trim().isNotEmpty != true) ||
+            countryCode.trim().isEmpty ||
+            !const <String>{'male', 'female'}
+                .contains(gender.trim().toLowerCase());
+    coins = int.tryParse(user['coins']?.toString() ?? '') ?? coins;
+    diamonds = int.tryParse(user['diamonds']?.toString() ?? '') ?? diamonds;
+    vipLevel = int.tryParse(user['vip_level']?.toString() ?? '') ?? vipLevel;
+    welcomePackSeen =
+        (await SharedPreferences.getInstance())
+                .getBool('dvx.welcome_pack_seen_$userId') ??
+            false;
+
+    await _persistSession();
+    // Enter the app as soon as authentication/profile checks succeed.
+    // Wallet, rooms, VIP and inbox refresh in the background instead of
+    // serially delaying the login transition.
+    if (notify) notifyListeners();
+    unawaited(_loadRemoteData().catchError((Object error) {
+      debugPrint('Tinni Star background post-login refresh failed: $error');
+    }));
+    return true;
+  }
+
+  Future<void> _loadRemoteData() async {
+    // These are optional dashboard resources. One failed endpoint must not
+    // prevent the remaining functions from refreshing after login/reconnect.
+    Future<void> loadOptional(
+      String resource,
+      Future<void> Function() operation,
+    ) async {
+      try {
+        await operation();
+      } catch (error) {
+        debugPrint('Tinni Star $resource refresh failed: $error');
+      }
+    }
+
+    // Keep requests sequential to avoid a startup burst against the Worker.
+    await loadOptional('wallet', () => refreshWallet(notify: false));
+    await loadOptional('weekly sign-in', () => refreshWeeklySignIn(notify: false));
+    await loadOptional('VIP', () => refreshVip(notify: false));
+    await loadOptional('ID level', () => refreshIdLevel(notify: false));
+    await loadOptional('cosmetics', () => refreshCosmetics(notify: false));
+    await loadOptional('rooms', () async {
+      final remoteRooms = await backend.listRooms();
+      if (remoteRooms != null) {
+        await _replaceRoomsFromRemote(remoteRooms);
+      }
+    });
+    await loadOptional('inbox', () => refreshInbox(notify: false));
+    await loadOptional('call settings', () => refreshCallSettings(notify: false));
+  }
+
+  Future<void> refreshRooms({bool notify = true}) async {
+    if (!backendConnected) return;
+    final remoteRooms = await backend.listRooms();
+    // Preserve the last successful list when the API fails or sends an
+    // invalid payload. Only a valid rooms array (including a true empty
+    // array) is allowed to replace the visible room state.
+    if (remoteRooms != null) {
+      await _replaceRoomsFromRemote(remoteRooms);
+    }
+    if (notify) notifyListeners();
+  }
+
+  Future<void> refreshInbox({bool notify = true}) async {
+    if (!backendConnected) return;
+    final remoteInbox = await backend.inbox(userId: userId);
+    final latestFirst = remoteInbox
+        .map(DirectMessage.fromRow)
+        .toList(growable: false)
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    messages
+      ..clear()
+      ..addAll(latestFirst);
+    if (notify) notifyListeners();
+  }
+
+  Future<bool> setMessagePushNotificationsEnabled(bool enabled) async {
+    if (!backendConnected || !isAuthenticated) return false;
+    final ok = await backend.setMessagePushEnabled(
+      userId: userId,
+      enabled: enabled,
+    );
+    notifyListeners();
+    return ok;
+  }
+
+  // Call mute + ringtone (Vinay, 2026-11-21).
+  void _applyCallMuteSettings(Map<String, dynamic> value) {
+    callMuteAll = value['mute_all'] == true;
+    callRingtoneId =
+        callRingtoneForId(value['ringtone']?.toString() ?? defaultCallRingtoneId).id;
+    final muted = value['muted_user_ids'];
+    mutedCallUserIds
+      ..clear()
+      ..addAll(
+        muted is List
+            ? muted.map((e) => e.toString()).where((e) => e.isNotEmpty)
+            : const <String>[],
+      );
+  }
+
+  Future<void> refreshCallSettings({bool notify = true}) async {
+    if (!backendConnected || !isAuthenticated) return;
+    // Local mirror first so the ringtone is available instantly even
+    // before the server round-trip finishes.
+    final prefs = await SharedPreferences.getInstance();
+    final localRingtone = prefs.getString(callRingtonePrefKey);
+    if (localRingtone != null && localRingtone.isNotEmpty) {
+      callRingtoneId = callRingtoneForId(localRingtone).id;
+    }
+    final value = await backend.callMuteSettings(userId: userId);
+    if (value?['ok'] != true) {
+      if (notify) notifyListeners();
+      return;
+    }
+    _applyCallMuteSettings(value!);
+    await prefs.setString(callRingtonePrefKey, callRingtoneId);
+    if (notify) notifyListeners();
+  }
+
+  Future<bool> setCallMuteAll(bool value) async {
+    if (!backendConnected || !isAuthenticated) return false;
+    final saved = await backend.setCallMuteSettings(userId: userId, muteAll: value);
+    if (saved?['ok'] != true) return false;
+    _applyCallMuteSettings(saved!);
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> setCallRingtone(String ringtoneId) async {
+    if (!backendConnected || !isAuthenticated) return false;
+    final saved =
+        await backend.setCallMuteSettings(userId: userId, ringtone: ringtoneId);
+    if (saved?['ok'] != true) return false;
+    _applyCallMuteSettings(saved!);
+    await (await SharedPreferences.getInstance())
+        .setString(callRingtonePrefKey, callRingtoneId);
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> muteCallUser(String otherUserId) async {
+    if (!backendConnected || !isAuthenticated) return false;
+    final saved = await backend.muteCallUser(userId: userId, mutedUserId: otherUserId);
+    if (saved?['ok'] != true) return false;
+    _applyCallMuteSettings(saved!);
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> unmuteCallUser(String otherUserId) async {
+    if (!backendConnected || !isAuthenticated) return false;
+    final saved =
+        await backend.unmuteCallUser(userId: userId, mutedUserId: otherUserId);
+    if (saved?['ok'] != true) return false;
+    _applyCallMuteSettings(saved!);
+    notifyListeners();
+    return true;
+  }
+
+  // Inbox message mute + delete (Vinay, 2026-11-21). Muting one
+  // person silences only that chat's push notifications — messages
+  // still arrive. Deleting a conversation deletes all messages with
+  // that person. Both are server-enforced; the inbox refreshes after
+  // every change so the muted flag and unread counts stay true.
+  Future<bool> muteMessageUser(String otherUserId) async {
+    if (!backendConnected || !isAuthenticated) return false;
+    final saved =
+        await backend.muteMessageUser(userId: userId, mutedUserId: otherUserId);
+    if (saved?['ok'] != true) return false;
+    await refreshInbox(notify: false);
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> unmuteMessageUser(String otherUserId) async {
+    if (!backendConnected || !isAuthenticated) return false;
+    final saved = await backend.unmuteMessageUser(
+        userId: userId, mutedUserId: otherUserId);
+    if (saved?['ok'] != true) return false;
+    await refreshInbox(notify: false);
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> deleteConversation(String otherUserId) async {
+    if (!backendConnected || !isAuthenticated) return false;
+    final saved = await backend.deleteConversation(
+        userId: userId, otherUserId: otherUserId);
+    if (saved?['ok'] != true) return false;
+    messages.removeWhere((item) => item.id == otherUserId);
+    // The conversation's local cache must go with it — otherwise the
+    // deleted messages would resurrect from the cache on reopen
+    // (Vinay, 2026-11-22: messages stay in the app, but a deleted
+    // conversation stays deleted).
+    await LocalMessageCache.clear(LocalMessageCache.dmKey(userId, otherUserId));
+    await refreshInbox(notify: false);
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> signOut() async {
+    if (authProvider == 'google') {
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+    }
+
+    await _clearPersistedSession();
+    sessionToken = null;
+    BackendApi.sessionToken = null;
+    authProvider = null;
+    backendConnected = false;
+    isAuthenticated = false;
+    needsProfileSetup = false;
+    authError = null;
+    userId = '91000001';
+    publicId = '9100001';
+    displayName = 'Tinni Star User';
+    userRole = 'user';
+    userRoleTag = null;
+    avatarKey = null;
+    dateOfBirth = null;
+    countryCode = '';
+    countryName = '';
+    flagEmoji = '';
+    gender = '';
+    bio = '';
+    ageChangeCount = 0;
+    countryChangeCount = 0;
+    genderChangeCount = 0;
+    languagePreference.value = 'English';
+    messages.clear();
+    rooms.clear();
+    minimizedRoom = null;
+    minimizedRoomResume = null;
+    minimizedRoomClose = null;
+    coins = 0;
+    diamonds = 120;
+    weeklySignInReady = false;
+    weeklySignInLoading = false;
+    weeklySignInClaimedToday = false;
+    weeklySignInDay = 1;
+    weeklySignInClaimedThrough = 0;
+    weeklySignInLastReward = 0;
+    weeklySignInLastClaimedDay = 0;
+    weeklySignInError = null;
+    idLevel = 0;
+    idLevelExp = 0;
+    idLevelExpToNext = 10000;
+    vipLevel = 0;
+    vipExpBalance = 0;
+    vipTotalReceivedCoins = 0;
+    activeFrameId = null;
+    activeFrameAssetKey = null;
+    activeVehicleId = null;
+    activeCosmetics.clear();
+    vipFreeSayHiRemaining = VipPolicy.freeSayHiUses;
+    dailyRewardAmount = 0;
+    dailyRewardClaimedToday = false;
+    dailyRewardEligible = false;
+    dailyRewardReady = false;
+    dailyRewardClaimedCoins = 0;
+    dailyRewardLoading = false;
+    welcomePackReady = false;
+    welcomePackExpiresAt = null;
+    welcomePackSeen = false;
+    vipActiveUntil = null;
+    customVipId = null;
+    vipError = null;
+    vipPreferences.clear();
+    walletLedger.clear();
+    notifyListeners();
+  }
+
+  /// Apply a live wallet balance (Mr. Wrong, 2026-12-05). The server
+  /// pushes coins/diamonds the instant they change (gift, bet, win,
+  /// recharge) — this updates the balance without a wallet fetch.
+  void applyWalletUpdate({int? coins, int? diamonds}) {
+    var changed = false;
+    if (coins != null && coins != this.coins) {
+      this.coins = coins;
+      changed = true;
+    }
+    if (diamonds != null && diamonds != this.diamonds) {
+      this.diamonds = diamonds;
+      changed = true;
+    }
+    if (changed) notifyListeners();
+  }
+
+  Future<void> refreshWallet({bool notify = true}) async {
+    if (!backendConnected) return;
+    final value = await backend.wallet(userId: userId);
+    final wallet = value?['wallet'];
+    if (wallet is Map) {
+      coins = int.tryParse(wallet['coins']?.toString() ?? '') ?? coins;
+      diamonds = int.tryParse(wallet['diamonds']?.toString() ?? '') ?? diamonds;
+      userRole = wallet['role']?.toString() ?? userRole;
+      vipLevel = int.tryParse(wallet['vip_level']?.toString() ?? '') ?? vipLevel;
+    }
+    final rows = value?['ledger'];
+    if (rows is List) {
+      walletLedger
+        ..clear()
+        ..addAll(
+          rows
+              .whereType<Map>()
+              .map((row) => Map<String, dynamic>.from(row)),
+        );
+    }
+    if (notify) notifyListeners();
+  }
+
+  void _applyWeeklySignInStatus(Map<String, dynamic>? value) {
+    if (value?['ok'] != true) {
+      weeklySignInReady = false;
+      weeklySignInError =
+          value?['error']?.toString() ?? 'Weekly sign-in is unavailable.';
+      return;
+    }
+    weeklySignInReady = true;
+    weeklySignInError = null;
+    weeklySignInDay =
+        (int.tryParse(value?['current_day']?.toString() ?? '') ?? 1)
+            .clamp(1, 7)
+            .toInt();
+    weeklySignInClaimedThrough =
+        (int.tryParse(value?['claimed_through']?.toString() ?? '') ?? 0)
+            .clamp(0, 7)
+            .toInt();
+    weeklySignInClaimedToday =
+        value?['claimed_today'] == true ||
+        value?['claimed_today']?.toString() == '1';
+  }
+
+  Future<void> refreshWeeklySignIn({bool notify = true}) async {
+    if (!backendConnected || !isAuthenticated) {
+      weeklySignInReady = false;
+      if (notify) notifyListeners();
+      return;
+    }
+    final value = await backend.weeklySignInStatus(userId: userId);
+    _applyWeeklySignInStatus(value);
+    if (notify) notifyListeners();
+  }
+
+  Future<bool> claimWeeklySignIn() async {
+    if (!backendConnected ||
+        !isAuthenticated ||
+        weeklySignInLoading ||
+        weeklySignInClaimedToday) {
+      return false;
+    }
+    final requestedDay = weeklySignInDay;
+    weeklySignInLoading = true;
+    weeklySignInError = null;
+    notifyListeners();
+    try {
+      final value = await backend.claimWeeklySignIn(userId: userId);
+      if (value?['ok'] != true) {
+        weeklySignInError = switch (value?['error']?.toString()) {
+          'already_claimed_today' => 'Today\'s reward is already claimed.',
+          _ => 'Weekly sign-in reward could not be claimed.',
+        };
+        return false;
+      }
+      weeklySignInLastReward =
+          int.tryParse(value?['reward']?.toString() ?? '') ?? 0;
+      weeklySignInLastClaimedDay =
+          (int.tryParse(value?['receipt_day']?.toString() ?? '') ??
+                  int.tryParse(value?['claimed_day']?.toString() ?? '') ??
+                  requestedDay)
+              .clamp(1, 7)
+              .toInt();
+      final balance =
+          int.tryParse(value?['coin_balance']?.toString() ?? '');
+      if (balance != null) coins = balance;
+      _applyWeeklySignInStatus(value);
+      await refreshWallet(notify: false);
+      return true;
+    } catch (_) {
+      weeklySignInError = 'Weekly sign-in reward could not be claimed.';
+      return false;
+    } finally {
+      weeklySignInLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshCosmetics({bool notify = true}) async {
+    if (!backendConnected) return;
+    final value = await backend.cosmetics(userId: userId);
+    final rows = value?['owned'];
+    final catalogRows = value?['items'];
+    final catalogById = <String, Map<String, dynamic>>{};
+    if (catalogRows is List) {
+      for (final item in catalogRows.whereType<Map>()) {
+        final map = Map<String, dynamic>.from(item);
+        final id = map['id']?.toString() ?? '';
+        if (id.isNotEmpty) catalogById[id] = map;
+      }
+    }
+    if (rows is List) {
+      activeFrameId = null;
+      activeFrameAssetKey = null;
+      activeVehicleId = null;
+      activeCosmetics.clear();
+      for (final row in rows.whereType<Map>()) {
+        if (row['active'] != true && row['active']?.toString() != '1') {
+          continue;
+        }
+        final kind = row['kind']?.toString() ?? '';
+        final itemId = row['item_id']?.toString() ?? '';
+        if (kind.isEmpty || itemId.isEmpty) continue;
+        activeCosmetics[kind] = itemId;
+        if (kind == 'frame') {
+          activeFrameId = itemId;
+          activeFrameAssetKey =
+              catalogById[itemId]?['asset_key']?.toString().trim();
+        }
+        if (kind == 'vehicle') activeVehicleId = itemId;
+      }
+    }
+    if (notify) notifyListeners();
+  }
+
+  Future<void> refreshVip({bool notify = true}) async {
+    if (!backendConnected) return;
+    final value = await backend.vipStatus(userId: userId);
+    final vip = value?['vip'];
+    if (vip is Map) {
+      vipLevel = int.tryParse(vip['level']?.toString() ?? '') ?? vipLevel;
+      vipExpBalance =
+          double.tryParse(vip['exp_balance']?.toString() ?? '') ?? vipExpBalance;
+      vipTotalReceivedCoins =
+          int.tryParse(vip['total_received_coins']?.toString() ?? '') ??
+              vipTotalReceivedCoins;
+      final activeUntilMs =
+          int.tryParse(vip['active_until']?.toString() ?? '');
+      vipActiveUntil = activeUntilMs == null || activeUntilMs <= 0
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(activeUntilMs);
+      // Welcome pack: the trial grant is the effective level only
+      // while it is unexpired. A bought VIP level above the grant
+      // hides it (grant_source is only present when the grant lifts
+      // the level), so the pop-up never shows to a paying VIP.
+      final grantExpiresMs =
+          int.tryParse(vip['grant_expires_at']?.toString() ?? '');
+      welcomePackReady = vip['grant_source']?.toString() ==
+              'welcome_pack' &&
+          grantExpiresMs != null &&
+          grantExpiresMs > DateTime.now().millisecondsSinceEpoch;
+      welcomePackExpiresAt = welcomePackReady
+          ? DateTime.fromMillisecondsSinceEpoch(grantExpiresMs!)
+          : null;
+      customVipId = vip['custom_id']?.toString();
+      final prefs = vip['preferences'];
+      vipFreeSayHiRemaining = int.tryParse(vip['free_say_hi_remaining']?.toString() ?? '') ?? vipFreeSayHiRemaining;
+      if (prefs is Map) {
+        vipPreferences
+          ..clear()
+          ..addEntries(
+            prefs.entries.map(
+              (entry) => MapEntry(
+                entry.key.toString(),
+                entry.value == true ||
+                    entry.value == 1 ||
+                    entry.value.toString() == 'true',
+              ),
+            ),
+          );
+      }
+    }
+    await refreshDailyReward(notify: false);
+    if (notify) notifyListeners();
+  }
+
+  /// Marks the welcome-pack pop-up as shown for this user, so it
+  /// never appears again (the 15-day trial itself keeps running).
+  Future<void> markWelcomePackSeen() async {
+    welcomePackSeen = true;
+    await (await SharedPreferences.getInstance())
+        .setBool('dvx.welcome_pack_seen_$userId', true);
+    notifyListeners();
+  }
+
+  void _applyDailyRewardStatus(Map<String, dynamic>? value) {
+    if (value == null) return;
+    dailyRewardEligible = value['eligible'] == true;
+    dailyRewardAmount =
+        int.tryParse(value['amount_coins']?.toString() ?? '') ?? 0;
+    dailyRewardClaimedToday = value['claimed_today'] == true;
+    dailyRewardClaimedCoins =
+        int.tryParse(value['claimed_coins']?.toString() ?? '') ?? 0;
+    dailyRewardReady = true;
+  }
+
+  Future<void> refreshDailyReward({bool notify = true}) async {
+    if (!backendConnected || !isAuthenticated) {
+      dailyRewardEligible = false;
+      dailyRewardAmount = 0;
+      dailyRewardClaimedToday = false;
+      dailyRewardReady = false;
+      dailyRewardClaimedCoins = 0;
+      if (notify) notifyListeners();
+      return;
+    }
+    final value = await backend.vipDailyRewardStatus(userId: userId);
+    _applyDailyRewardStatus(value);
+    if (notify) notifyListeners();
+  }
+
+  Future<bool> claimDailyReward() async {
+    if (!backendConnected ||
+        !isAuthenticated ||
+        dailyRewardLoading ||
+        dailyRewardClaimedToday ||
+        !dailyRewardEligible) {
+      return false;
+    }
+    dailyRewardLoading = true;
+    vipError = null;
+    notifyListeners();
+    try {
+      final value = await backend.claimVipDailyReward(userId: userId);
+      if (value?['ok'] != true) {
+        vipError = switch (value?['error']?.toString()) {
+          'vip_daily_reward_locked' =>
+            'Daily rewards unlock at VIP 5.',
+          'vip_inactive' => 'Daily rewards need an active VIP.',
+          _ => 'Daily reward could not be claimed.',
+        };
+        return false;
+      }
+      dailyRewardClaimedCoins =
+          int.tryParse(value?['reward']?.toString() ?? '') ?? 0;
+      final balance =
+          int.tryParse(value?['coin_balance']?.toString() ?? '');
+      if (balance != null) coins = balance;
+      _applyDailyRewardStatus(value);
+      await refreshWallet(notify: false);
+      return true;
+    } finally {
+      dailyRewardLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshIdLevel({bool notify = true}) async {
+    if (!backendConnected) return;
+    final value = await backend.idLevelStatus(userId: userId);
+    final level = value?['level'];
+    if (level is Map) {
+      idLevel = int.tryParse(level['level']?.toString() ?? '') ?? idLevel;
+      idLevelExp = int.tryParse(level['exp']?.toString() ?? '') ?? idLevelExp;
+      idLevelExpToNext = int.tryParse(level['exp_to_next']?.toString() ?? '') ?? idLevelExpToNext;
+    }
+    if (notify) notifyListeners();
+  }
+
+  bool vipPreference(String key) => vipPreferences[key] ?? false;
+
+  Future<bool> setVipPreference(String key, bool enabled) async {
+    vipError = null;
+    if (!backendConnected) {
+      vipPreferences[key] = enabled;
+      notifyListeners();
+      return true;
+    }
+    final result = await backend.updateVipPreference(
+      userId: userId,
+      key: key,
+      enabled: enabled,
+    );
+    if (result?['ok'] != true) {
+      vipError = cleanErrorMessage(
+        result?['error']?.toString(),
+        fallback: 'VIP setting could not be saved.',
+      );
+      notifyListeners();
+      return false;
+    }
+    vipPreferences[key] = enabled;
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> sendVipSayHi({required String receiverUserId, required String message}) async {
+    vipError = null;
+    if (!backendConnected || !hasVipPrivilege('free_say_hi')) {
+      vipError = 'Active VIP5 is required for Free Say Hi.';
+      notifyListeners();
+      return false;
+    }
+    final result = await backend.sendVipSayHi(
+      userId: userId,
+      receiverUserId: receiverUserId,
+      message: message,
+    );
+    if (result?['ok'] != true) {
+      vipError = cleanErrorMessage(
+        result?['error']?.toString(),
+        fallback: 'Free Say Hi could not be sent.',
+      );
+      notifyListeners();
+      return false;
+    }
+    final usage = result?['usage'];
+    if (usage is Map) {
+      vipFreeSayHiRemaining = int.tryParse(usage['remaining']?.toString() ?? '') ?? vipFreeSayHiRemaining;
+    }
+    await refreshInbox(notify: false);
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> changeVipUniqueId(String value) async {
+    vipError = null;
+    final clean = value.trim();
+    if (clean.isEmpty) return false;
+    if (!backendConnected) {
+      customVipId = clean;
+      notifyListeners();
+      return true;
+    }
+    final result = await backend.changeVipUniqueId(
+      userId: userId,
+      customId: clean,
+    );
+    if (result?['ok'] != true) {
+      vipError = cleanErrorMessage(
+        result?['error']?.toString(),
+        fallback: 'Unique ID could not be changed.',
+      );
+      notifyListeners();
+      return false;
+    }
+    customVipId = result?['custom_id']?.toString() ?? clean;
+    await refreshVip(notify: false);
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> completeLoginProfile({
+    required String name,
+    required String dateOfBirthValue,
+    String? countryCodeValue,
+    String? countryNameValue,
+    String? flagEmojiValue,
+    String? genderValue,
+    String? bioValue,
+    String? languageValue,
+    Uint8List? avatarBytes,
+    String avatarExtension = 'jpg',
+    String avatarContentType = 'image/jpeg',
+  }) async {
+    if (!isAuthenticated || !backendConnected) return false;
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) return false;
+
+    final nextCountryCode = (countryCodeValue ?? countryCode).trim().toUpperCase();
+    final nextCountryName = (countryNameValue ?? countryName).trim();
+    final nextFlagEmoji = (flagEmojiValue ?? flagEmoji).trim();
+    final nextGender = (genderValue ?? gender).trim().toLowerCase();
+    final nextBio = (bioValue ?? bio).trim();
+    final requestedLanguage =
+        (languageValue ?? languagePreference.value).trim();
+    final nextLanguage = tinniStarIsSupportedLanguage(requestedLanguage)
+        ? requestedLanguage
+        : 'English';
+
+    final profile = await backend.saveUserProfile(
+      userId: userId,
+      displayName: cleanName,
+      dateOfBirth: dateOfBirthValue.trim(),
+      countryCode: nextCountryCode,
+      countryName: nextCountryName,
+      flagEmoji: nextFlagEmoji,
+      gender: nextGender,
+      bio: nextBio,
+      language: nextLanguage,
+    );
+    if (profile?['ok'] != true) {
+      final code = profile?['error']?.toString() ?? '';
+      authError = switch (code) {
+        'age_change_limit_reached' =>
+          'Age/date of birth can only be changed 3 times.',
+        'country_change_limit_reached' =>
+          'Country can only be changed 3 times.',
+        'gender_change_limit_reached' =>
+          'Gender can only be changed 3 times.',
+        'profile_change_conflict_retry' =>
+          'Profile changed elsewhere. Reopen profile and try again.',
+        // Strong security (Vinay, 2026-11-22): the server blocks
+        // gaaliyan, porn, political content and other apps' names.
+        'content_blocked' =>
+          'Name or bio contains a blocked word. Please change it and try again.',
+        _ => code.isEmpty
+            ? 'Profile details could not be saved.'
+            : code.replaceAll('_', ' '),
+      };
+      notifyListeners();
+      return false;
+    }
+
+    final returnedUser = profile?['user'];
+    final previousCountry = countryCode;
+    displayName = cleanName;
+    dateOfBirth = dateOfBirthValue.trim();
+    countryCode = nextCountryCode;
+    countryName = nextCountryName;
+    flagEmoji = nextFlagEmoji;
+    gender = nextGender;
+    bio = nextBio;
+    if (returnedUser is Map) {
+      dateOfBirth =
+          returnedUser['date_of_birth']?.toString() ?? dateOfBirth;
+      countryCode =
+          returnedUser['country_code']?.toString().trim() ?? countryCode;
+      countryName =
+          returnedUser['country_name']?.toString().trim() ?? countryName;
+      flagEmoji =
+          returnedUser['flag_emoji']?.toString().trim() ?? flagEmoji;
+      gender =
+          returnedUser['gender']?.toString().trim().toLowerCase() ?? gender;
+      bio = returnedUser['bio']?.toString().trim() ?? bio;
+      ageChangeCount =
+          int.tryParse(returnedUser['age_change_count']?.toString() ?? '') ??
+              ageChangeCount;
+      countryChangeCount =
+          int.tryParse(returnedUser['country_change_count']?.toString() ?? '') ??
+              countryChangeCount;
+      genderChangeCount =
+          int.tryParse(returnedUser['gender_change_count']?.toString() ?? '') ??
+              genderChangeCount;
+    }
+    setLanguagePreference(nextLanguage);
+    await (await SharedPreferences.getInstance())
+        .setString('dvx.language', nextLanguage);
+
+    if (avatarBytes != null && avatarBytes.isNotEmpty) {
+      final ext = avatarExtension.toLowerCase() == 'jpeg'
+          ? 'jpg'
+          : avatarExtension.toLowerCase();
+      // A DP goes to the PRIVATE bucket (users/<userId>/dp/...), not
+      // the public one. When the user changes their DP, the Worker
+      // deletes the old file from R2 at once (/api/users/avatar).
+      final key = await backend.uploadUserFile(
+        key: 'users/$userId/dp/${DateTime.now().microsecondsSinceEpoch}.$ext',
+        bytes: avatarBytes,
+        contentType: avatarContentType,
+      );
+      if (key != null &&
+          await backend.setUserAvatar(userId: userId, avatarKey: key)) {
+        avatarKey = key;
+      }
+    }
+
+    authError = null;
+    needsProfileSetup = false;
+    await _persistSession();
+    if (previousCountry != countryCode) {
+      await refreshRooms(notify: false);
+    }
+    notifyListeners();
+    return true;
+  }
+
+  void setLanguagePreference(String value) {
+    final normalized = value.trim();
+    languagePreference.value =
+        tinniStarIsSupportedLanguage(normalized) ? normalized : 'English';
+  }
+
+  Future<void> saveLoginLanguagePreference(String value) async {
+    final normalized = value.trim();
+    if (!tinniStarIsSupportedLanguage(normalized)) return;
+    _loginLanguageSelected = true;
+    setLanguagePreference(normalized);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('dvx.language', normalized);
+    notifyListeners();
+  }
+
+  Future<bool> saveLanguagePreference(String value) async {
+    final normalized = value.trim();
+    if (!tinniStarIsSupportedLanguage(normalized)) return false;
+    // Apply locally first: language changes must never wait for a network round-trip.
+    setLanguagePreference(normalized);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('dvx.language', normalized);
+    notifyListeners();
+
+    // The signed-in user's preference is synced independently to their account.
+    // A temporary network failure must not roll back the live UI selection.
+    if (!isAuthenticated || !backendConnected) return true;
+    try {
+      final result = await backend.setUserLanguage(
+        userId: userId,
+        language: normalized,
+      );
+      if (result?['ok'] == true) {
+        authError = null;
+        return true;
+      }
+      authError = cleanErrorMessage(
+        result?['error']?.toString(),
+        fallback:
+            'Language is active on this device; account sync will retry later.',
+      );
+      notifyListeners();
+      return false;
+    } catch (error) {
+      debugPrint('Tinni Star language preference sync failed: $error');
+      authError = 'Language is active on this device; account sync is temporarily unavailable.';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  void setAvatarKey(String? key) {
+    avatarKey = key;
+    notifyListeners();
+  }
+
+  void setRoomAvatarKey(String roomId, String key) {
+    final index = rooms.indexWhere((room) => room.id == roomId);
+    if (index < 0) return;
+    final room = rooms[index];
+    rooms[index] = RoomSummary(
+      id: room.id, displayId: room.displayId,
+      name: room.name, ownerName: room.ownerName,
+      ownerUserId: room.ownerUserId, online: room.online,
+      seatCount: room.seatCount, avatarKey: key, partyMode: room.partyMode,
+      roomMode: room.roomMode, vipOnlyLevel: room.vipOnlyLevel,
+    );
+    notifyListeners();
+  }
+
+  String get _ownedRoomCacheKey => 'tinnistar.owned_room.$userId';
+
+  Future<RoomSummary?> _readOwnedRoomCache() async {
+    final preferences = await SharedPreferences.getInstance();
+    final raw = preferences.getString(_ownedRoomCacheKey)?.trim() ?? '';
+    if (raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final id = decoded['id']?.toString().trim() ?? '';
+      final ownerId = decoded['ownerUserId']?.toString().trim() ?? '';
+      if (id.isEmpty || ownerId != userId) return null;
+      return RoomSummary(
+        id: id,
+        displayId: decoded['displayId']?.toString(),
+        name: decoded['name']?.toString() ?? 'My Room',
+        ownerName: decoded['ownerName']?.toString() ?? displayName,
+        ownerUserId: ownerId,
+        online: int.tryParse(decoded['online']?.toString() ?? '') ?? 0,
+        seatCount: int.tryParse(decoded['seatCount']?.toString() ?? '') ?? 12,
+        avatarKey: decoded['avatarKey']?.toString(),
+        partyMode: decoded['partyMode']?.toString() ?? 'Friends-making Party',
+        roomMode: decoded['roomMode']?.toString() ?? 'voice',
+        vipOnlyLevel: int.tryParse(decoded['vipOnlyLevel']?.toString() ?? '') ?? 0,
+      );
+    } catch (_) {
+      await preferences.remove(_ownedRoomCacheKey);
+      return null;
+    }
+  }
+
+  Future<void> _writeOwnedRoomCache(RoomSummary room) async {
+    if (room.id.trim().isEmpty || room.ownerUserId != userId) return;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(
+      _ownedRoomCacheKey,
+      jsonEncode(<String, Object?>{
+        'id': room.id,
+        'displayId': room.displayId,
+        'name': room.name,
+        'ownerName': room.ownerName,
+        'ownerUserId': room.ownerUserId,
+        'online': room.online,
+        'seatCount': room.seatCount,
+        'avatarKey': room.avatarKey,
+        'partyMode': room.partyMode,
+        'roomMode': room.roomMode,
+        'vipOnlyLevel': room.vipOnlyLevel,
+      }),
+    );
+  }
+
+  Future<void> _replaceRoomsFromRemote(List<Map<String, dynamic>> rows) async {
+    final cachedOwnedRoom = await _readOwnedRoomCache();
+    final byId = <String, RoomSummary>{};
+    for (final row in rows) {
+      final room = RoomSummary(
+        id: row['id']?.toString() ?? '',
+        displayId: row['display_id']?.toString(),
+        name: row['name']?.toString() ?? 'Room',
+        ownerName: row['owner_name']?.toString() ?? '',
+        ownerUserId: row['owner_user_id']?.toString() ?? '',
+        online: int.tryParse(row['online']?.toString() ?? '') ?? 0,
+        seatCount: int.tryParse(row['seat_count']?.toString() ?? '') ?? 12,
+        avatarKey: row['avatar_key']?.toString(),
+        partyMode: row['party_mode']?.toString() ?? 'Friends-making Party',
+        roomMode: row['room_mode']?.toString() ?? 'voice',
+        vipOnlyLevel: int.tryParse(row['vip_only']?.toString() ?? '') ?? 0,
+      );
+      if (room.id.isEmpty ||
+          (room.online <= 0 && room.ownerUserId != userId)) {
+        continue;
+      }
+      byId[room.id] = room;
+    }
+    final hasOwnedRoom = byId.values.any((room) => room.ownerUserId == userId);
+    if (!hasOwnedRoom && cachedOwnedRoom != null) {
+      byId[cachedOwnedRoom.id] = cachedOwnedRoom;
+    }
+    rooms
+      ..clear()
+      ..addAll(byId.values);
+    for (final room in rooms) {
+      if (room.ownerUserId == userId) {
+        await _writeOwnedRoomCache(room);
+        break;
+      }
+    }
+  }
+
+  Future<RoomSummary> createRoom(
+    String name, {
+    int seatCount = 12,
+    String partyMode = 'Friends-making Party',
+    String roomMode = 'voice',
+    int vipOnly = 0,
+  }) async {
+    final cleanName = name.trim().isEmpty ? 'New Room' : name.trim();
+    final allowedSeats =
+        seatCount.clamp(8, VipPolicy.maxRoomSeats(vipLevel)).toInt();
+    if (!backendConnected) {
+      throw StateError('Server connection is required to create a room.');
+    }
+    final result = await backend.createRoomResult(
+      ownerUserId: userId,
+      ownerName: displayName,
+      name: cleanName,
+      seatCount: allowedSeats,
+      partyMode: partyMode,
+      roomMode: roomMode,
+      vipOnly: vipOnly,
+    );
+    final roomId = result?['room_id']?.toString() ?? '';
+    if (roomId.isEmpty) {
+      final code = result?['error']?.toString().trim() ?? '';
+      final message = switch (code) {
+        'unauthorized' || 'forbidden' =>
+          'Your login session expired. Sign in again and create the room.',
+        'room_creation_disabled' =>
+          'Room creation is disabled on the server.',
+        'invalid_seat_count' =>
+          'Choose a room size between 8 and 42 seats.',
+        'invalid_create_room_mode' =>
+          'Choose Voice Room, Game Room or Live Room.',
+        'owner_and_name_required' =>
+          'Room name is required.',
+        'country_required_for_room' =>
+          'Select your country before creating a room.',
+        'room_create_storage_failed' =>
+          'Room storage could not save the room. The server is being repaired.',
+        'vip_only_requires_vip10' =>
+          'VIP10 is required to make a VIP-only room.',
+        'invalid_vip_only' =>
+          'Choose Everyone, VIP 1+ or VIP 5+ for this room.',
+        'room_id_taken' || 'room_id_unavailable' =>
+          'A room ID could not be allocated. Please try again.',
+        'user_banned' || 'user_suspended' =>
+          'This account cannot create a room right now.',
+        _ => code.isEmpty
+            ? 'The server did not return a room ID. Please try again.'
+            : 'The server could not create this room ($code).',
+      };
+      throw StateError(message);
+    }
+
+    final resolvedName = result?['name']?.toString().trim();
+    final resolvedSeatCount =
+        int.tryParse(result?['seat_count']?.toString() ?? '');
+    final resolvedOnline =
+        int.tryParse(result?['online']?.toString() ?? '');
+    final room = RoomSummary(
+      id: roomId,
+      displayId: result?['display_id']?.toString() ?? publicId,
+      name: resolvedName?.isNotEmpty == true ? resolvedName! : cleanName,
+      ownerName: displayName,
+      ownerUserId: userId,
+      online: resolvedOnline ?? (result?['existing'] == true ? 0 : 1),
+      seatCount: resolvedSeatCount ?? allowedSeats,
+      partyMode: result?['party_mode']?.toString() ?? partyMode,
+      roomMode: result?['room_mode']?.toString() ?? roomMode,
+      vipOnlyLevel:
+          int.tryParse(result?['vip_only']?.toString() ?? '') ?? vipOnly,
+    );
+    final existingIndex = rooms.indexWhere(
+      (existing) => existing.id == room.id || existing.ownerUserId == userId,
+    );
+    if (existingIndex >= 0) {
+      rooms[existingIndex] = room;
+    } else {
+      rooms.insert(0, room);
+    }
+    await _writeOwnedRoomCache(room);
+    notifyListeners();
+    return room;
+  }
+
+  bool spendCoins(int amount) {
+    if (amount <= 0 || amount > coins) return false;
+    coins -= amount;
+    notifyListeners();
+    return true;
+  }
+
+  void addCoins(int amount) {
+    if (amount <= 0) return;
+    coins += amount;
+    notifyListeners();
+  }
+
+  void addDiamonds(int amount) {
+    if (amount <= 0) return;
+    diamonds += amount;
+    notifyListeners();
+  }
+
+  void setCoinBalance(int value) {
+    if (value < 0) return;
+    coins = value;
+    notifyListeners();
+  }
+
+  void setDiamondBalance(int value) {
+    if (value < 0) return;
+    diamonds = value;
+    notifyListeners();
+  }
+}
