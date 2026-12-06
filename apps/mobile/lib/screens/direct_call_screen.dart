@@ -133,7 +133,16 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
     try {
       await adapter.setMicPublished(!nextMuted);
       if (mounted) setState(() => micMuted = nextMuted);
-    } catch (_) {}
+    } catch (error) {
+      // Audit fix 2026-12-06 (§5.2 #18): the user must know the mic did
+      // not actually change — log it and say so.
+      debugPrint('Tinni Star direct call mic toggle failed: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Microphone could not be changed')),
+        );
+      }
+    }
   }
 
   Future<void> _toggleSpeaker() async {
@@ -143,7 +152,16 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
     try {
       await adapter.setSpeakerphoneOn(next);
       if (mounted) setState(() => speakerphoneOn = next);
-    } catch (_) {}
+    } catch (error) {
+      // Audit fix 2026-12-06 (§5.2 #18): log + tell the user the
+      // speaker did not actually change.
+      debugPrint('Tinni Star direct call speaker toggle failed: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Speaker could not be changed')),
+        );
+      }
+    }
   }
 
   Future<void> _endCall() async {
@@ -160,7 +178,11 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
         userId: widget.state.userId,
         callId: widget.callId,
       );
-    } catch (_) {}
+    } catch (error) {
+      // Audit fix 2026-12-06 (§5.2 #18): log it. The server end-call is
+      // best-effort by design — the call still ends locally below.
+      debugPrint('Tinni Star direct call end failed: $error');
+    }
     await _leaveVoice();
     if (mounted) Navigator.of(context).pop();
   }
@@ -178,7 +200,10 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
     if (adapter != null) {
       try {
         await adapter.leave();
-      } catch (_) {}
+      } catch (error) {
+        // Audit fix 2026-12-06 (§5.2 #18): log instead of swallowing.
+        debugPrint('Tinni Star direct call voice leave failed: $error');
+      }
       adapter.dispose();
     }
   }

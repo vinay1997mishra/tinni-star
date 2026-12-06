@@ -38,8 +38,16 @@ class LocalLudoGame {
     LocalLudoPlayer.blue: 39,
   };
 
+  /// Rolls the dice. Returns 0 when the game is already over (audit fix
+  /// 2026-12-06, §5.2 #20): the old code returned 1 after a win, so a
+  /// caller could not tell the game had ended. Returns the rolled value
+  /// (1–6) otherwise; a second roll before moving returns the pending roll.
   int roll() {
-    if (winner != null || rolled != null) return rolled ?? 1;
+    if (winner != null) {
+      status = '${_label(winner!)} already won. Start a new game.';
+      return 0;
+    }
+    if (rolled != null) return rolled!;
     final value = _random.nextInt(6) + 1;
     rolled = value;
     status = '${_label(currentPlayer)} rolled $value.';

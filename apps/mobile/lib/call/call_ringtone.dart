@@ -125,14 +125,27 @@ class CallRingtonePlayer {
 
   Future<void> start(String ringtoneId) async {
     final tone = callRingtoneForId(ringtoneId);
+    // Audit fix 2026-12-06 (§5.2 #11): _playing flips only AFTER the
+    // backend actually starts playing — a failed play must not leave
+    // isPlaying stuck true.
+    try {
+      await _backend.playLoop(tone.assetPath);
+    } catch (_) {
+      _playing = false;
+      rethrow;
+    }
     _playing = true;
-    await _backend.playLoop(tone.assetPath);
   }
 
   Future<void> preview(String ringtoneId) async {
     final tone = callRingtoneForId(ringtoneId);
+    try {
+      await _backend.playOnce(tone.assetPath);
+    } catch (_) {
+      _playing = false;
+      rethrow;
+    }
     _playing = true;
-    await _backend.playOnce(tone.assetPath);
   }
 
   Future<void> stop() async {

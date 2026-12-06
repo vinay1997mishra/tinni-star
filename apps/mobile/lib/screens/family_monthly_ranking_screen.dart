@@ -363,6 +363,7 @@ class _RankingRow extends StatelessWidget {
     final role = member['role']?.toString() ?? 'member';
     final roleLabel = switch (role) {
       'leader' => 'Family Leader',
+      'manager' => 'Manager',
       'admin' => 'Deputy Family Leader',
       _ => null,
     };

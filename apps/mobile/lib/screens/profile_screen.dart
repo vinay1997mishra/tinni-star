@@ -924,12 +924,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
           );
           return;
         }
+        // Audit fix 2026-12-06 (§5.3 #26): Trends / Wealth / Medal have
+        // real, working screens (mine_social_screens.dart — they load
+        // from the server), so they open those screens instead of the
+        // old "not connected" dialog.
+        if (title == 'Trends') {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => TrendsScreen(state: state),
+            ),
+          );
+          return;
+        }
+        if (title == 'Wealth' || title == 'Wealth Level') {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => WealthLevelScreen(state: state),
+            ),
+          );
+          return;
+        }
+        if (title == 'Medal of Honor' || title == 'Medals') {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MedalOfHonorScreen(state: state),
+            ),
+          );
+          return;
+        }
         await showDialog<void>(
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: Text(title),
             content: Text(
-              '$subtitle is not connected to the current Tinni Star server yet.',
+              '$title is not available in Tinni Star yet.',
             ),
             actions: [
               TextButton(

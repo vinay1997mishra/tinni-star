@@ -22,6 +22,9 @@ dependencies:
   just_audio: ^0.10.5
   path_provider: ^2.1.5
   shared_preferences: ^2.5.5
+  # Session token secure storage (audit fix 2026-12-06): the login token
+  # lives in the platform Keystore/Keychain, never plaintext in prefs.
+  flutter_secure_storage: ^11.2.0
   url_launcher: ^6.3.1
   share_plus: ^13.3.1
   video_player: ^2.10.1

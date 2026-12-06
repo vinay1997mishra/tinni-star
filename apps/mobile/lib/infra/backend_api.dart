@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 
 import '../core/hidden_url.dart';
+import 'backend_http.dart';
 
 class BackendApi {
   const BackendApi();
@@ -25,6 +28,14 @@ class BackendApi {
   /// at login/sign-out. Only called when the value actually changes is
   /// the subscriber's job; this just reports what _json observed.
   static void Function(bool connected)? onConnectivityChanged;
+
+  /// Last transport/API failure seen by [_json] (audit fix 2026-12-06,
+  /// §5.1 #6): `_json` still returns null on failure so the 208 call
+  /// sites keep working, but the reason is no longer silent — callers
+  /// that need to tell the user can read this (or check the debug log).
+  /// Null after a successful call. Values: 'timeout', 'offline',
+  /// 'bad_response', 'http_<status>', 'error:<server error code>'.
+  static String? lastError;
 
   /// One shared client for every request (full-app audit 2026-11-20):
   /// a fresh HttpClient + TLS handshake per call churned a connection
@@ -222,14 +233,19 @@ class BackendApi {
     // async error every tick. Callers already treat null as "no data /
     // not ok", so this is the single-point fix. A received HTTP
     // response (any status) proves the server is reachable.
+    //
+    // Audit fix 2026-12-06 (§5.1 #4, #6): every network wait now has
+    // the shared 15s timeout (a hung server can no longer hang a
+    // request forever), and every failure records [lastError] and a
+    // debugPrint instead of failing silently.
     final client = _client;
     try {
       final uri = Uri.parse('$origin$path');
       final request = switch (method) {
-        'GET' => await client.getUrl(uri),
-        'POST' => await client.postUrl(uri),
-        'PUT' => await client.putUrl(uri),
-        _ => await client.openUrl(method, uri),
+        'GET' => await client.getUrl(uri).timeout(backendRequestTimeout),
+        'POST' => await client.postUrl(uri).timeout(backendRequestTimeout),
+        'PUT' => await client.putUrl(uri).timeout(backendRequestTimeout),
+        _ => await client.openUrl(method, uri).timeout(backendRequestTimeout),
       };
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final device = deviceKey?.trim() ?? '';
@@ -245,28 +261,65 @@ class BackendApi {
         request.headers.contentType = ContentType.json;
         request.write(jsonEncode(body));
       }
-      final response = await request.close();
+      final response = await request.close().timeout(backendRequestTimeout);
       onConnectivityChanged?.call(true);
-      final text = await response.transform(utf8.decoder).join();
+      final text = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(backendRequestTimeout);
       if (text.trim().isEmpty) {
-        return response.statusCode >= 200 && response.statusCode < 300
-            ? <String, dynamic>{'ok': true}
-            : null;
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          lastError = null;
+          return <String, dynamic>{'ok': true};
+        }
+        lastError = 'http_${response.statusCode}';
+        debugPrint('Tinni Star API $method $path failed: $lastError');
+        return null;
       }
       final value = jsonDecode(text);
-      if (value is! Map<String, dynamic>) return null;
+      if (value is! Map<String, dynamic>) {
+        lastError = 'bad_response';
+        debugPrint(
+          'Tinni Star API $method $path failed: non-JSON-object response',
+        );
+        return null;
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        final serverError = value['error']?.toString().trim() ?? '';
+        lastError = serverError.isNotEmpty
+            ? 'error:$serverError'
+            : 'http_${response.statusCode}';
+        debugPrint('Tinni Star API $method $path failed: $lastError');
         return returnErrorBody ? value : null;
       }
+      lastError = null;
       return value;
-    } on SocketException {
+    } on TimeoutException {
       onConnectivityChanged?.call(false);
+      lastError = 'timeout';
+      debugPrint(
+        'Tinni Star API $method $path timed out after '
+        '${backendRequestTimeout.inSeconds}s',
+      );
       return null;
-    } on HttpException {
+    } on SocketException catch (error) {
       onConnectivityChanged?.call(false);
+      lastError = 'offline';
+      debugPrint('Tinni Star API $method $path failed: $error');
       return null;
-    } on HandshakeException {
+    } on HttpException catch (error) {
       onConnectivityChanged?.call(false);
+      lastError = 'offline';
+      debugPrint('Tinni Star API $method $path failed: $error');
+      return null;
+    } on HandshakeException catch (error) {
+      onConnectivityChanged?.call(false);
+      lastError = 'offline';
+      debugPrint('Tinni Star API $method $path failed: $error');
+      return null;
+    } on FormatException catch (error) {
+      lastError = 'bad_response';
+      debugPrint('Tinni Star API $method $path failed: $error');
       return null;
     }
   }
@@ -446,6 +499,16 @@ class BackendApi {
     final url = value?['url']?.toString().trim() ?? '';
     return url.isEmpty ? null : url;
   }
+
+  /// Deletes the signed-in account (audit fix 2026-12-06): DELETE
+  /// /api/account/delete with the session Bearer token. The decoded body
+  /// is returned on any HTTP status (returnErrorBody), so the caller can
+  /// tell a 404 / unknown-account apart from a network failure (null).
+  /// NOTE: the Worker must implement POST/DELETE /api/account/delete;
+  /// until it does, the Legal Policy screen shows the contact-support
+  /// fallback instead of claiming the account was deleted.
+  Future<Map<String, dynamic>?> deleteAccount() =>
+      _json('DELETE', '/api/account/delete', returnErrorBody: true);
 
   Future<Map<String, dynamic>?> googleAuthConfig() =>
       _json('GET', '/api/auth/config');
@@ -2769,6 +2832,29 @@ class BackendApi {
         'user_id': userId,
         'target_user_id': targetUserId,
         'admin': admin,
+      },
+      returnErrorBody: true,
+    );
+    return value?['ok'] == true;
+  }
+
+  /// Sets a family member's role (audit fix 2026-12-06): POST
+  /// /api/family/set-role {familyId, userId, role} with
+  /// role = admin | manager | member. Returns true only when the server
+  /// confirms ok. NOTE: the Worker must implement /api/family/set-role;
+  /// the members screen gates the buttons by the caller's own role.
+  Future<bool> setFamilyRole({
+    required String familyId,
+    required String userId,
+    required String role,
+  }) async {
+    final value = await _json(
+      'POST',
+      '/api/family/set-role',
+      body: <String, dynamic>{
+        'familyId': familyId,
+        'userId': userId,
+        'role': role,
       },
       returnErrorBody: true,
     );

@@ -10,7 +10,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../call/call_ringtone.dart';
 import '../i18n/tinnistar_localization.dart';
 import '../infra/backend_api.dart';
+import '../infra/live_socket.dart';
 import '../infra/local_message_cache.dart';
+import '../infra/session_token_store.dart';
 import '../ui/tinni_style.dart';
 import '../vip/vip_policy.dart';
 
@@ -312,7 +314,20 @@ class AppState extends ChangeNotifier {
 
   Future<bool> _restorePersistedSession() async {
     final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString(_sessionTokenKey)?.trim() ?? '';
+    // Audit fix 2026-12-06 (§5.1 #3): the token lives in secure storage.
+    // A token saved in plaintext SharedPreferences before this fix is
+    // read ONCE, migrated into secure storage, and then deleted — the
+    // plaintext copy never stays behind.
+    var token = await SessionTokenStore.readToken() ?? '';
+    if (token.isEmpty) {
+      final legacy = prefs.getString(_sessionTokenKey)?.trim() ?? '';
+      if (legacy.isNotEmpty) {
+        token = legacy;
+        if (await SessionTokenStore.writeToken(legacy)) {
+          await prefs.remove(_sessionTokenKey);
+        }
+      }
+    }
     final provider = prefs.getString(_sessionProviderKey)?.trim() ?? '';
     final savedUserId = prefs.getString(_sessionUserIdKey)?.trim() ?? '';
     if (savedUserId.isEmpty || provider.isEmpty) return false;
@@ -384,8 +399,12 @@ class AppState extends ChangeNotifier {
     final provider = authProvider?.trim() ?? '';
     if (token.isEmpty || provider.isEmpty || userId.trim().isEmpty) return;
 
+    // Audit fix 2026-12-06 (§5.1 #3): the token goes to secure storage
+    // only — the old plaintext SharedPreferences copy is removed, never
+    // written again.
+    await SessionTokenStore.writeToken(token);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_sessionTokenKey, token);
+    await prefs.remove(_sessionTokenKey);
     await prefs.setString(_sessionProviderKey, provider);
     await prefs.setString(_sessionUserIdKey, userId);
     await prefs.setString(_sessionDisplayNameKey, displayName);
@@ -398,6 +417,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _clearPersistedSession() async {
+    await SessionTokenStore.deleteToken();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_sessionTokenKey);
     await prefs.remove(_sessionProviderKey);
@@ -942,6 +962,9 @@ class AppState extends ChangeNotifier {
       } catch (_) {}
     }
 
+    // Audit fix 2026-12-06 (§5.2 #15): close every live socket channel
+    // on sign-out so no socket stays open under the old session.
+    await LiveSocket.instance.disconnectAll();
     await _clearPersistedSession();
     sessionToken = null;
     BackendApi.sessionToken = null;
@@ -972,7 +995,9 @@ class AppState extends ChangeNotifier {
     minimizedRoomResume = null;
     minimizedRoomClose = null;
     coins = 0;
-    diamonds = 120;
+    // Audit fix 2026-12-06 (§5.2 #13): sign-out resets diamonds to 0
+    // like coins — the signed-out screen must not show a stale 120.
+    diamonds = 0;
     weeklySignInReady = false;
     weeklySignInLoading = false;
     weeklySignInClaimedToday = false;
@@ -1355,10 +1380,13 @@ class AppState extends ChangeNotifier {
     vipError = null;
     final clean = value.trim();
     if (clean.isEmpty) return false;
+    // Audit fix 2026-12-06 (§5.2 #7): offline the server never confirms
+    // the change, so it must NOT look like a success — report the failure
+    // and leave the saved ID untouched.
     if (!backendConnected) {
-      customVipId = clean;
+      vipError = 'No connection. Unique ID could not be changed.';
       notifyListeners();
-      return true;
+      return false;
     }
     final result = await backend.changeVipUniqueId(
       userId: userId,

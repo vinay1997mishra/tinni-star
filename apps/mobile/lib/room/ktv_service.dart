@@ -349,6 +349,9 @@ class KtvService {
       sourcePath: sourcePath,
     );
     library.insert(0, song);
+    // Audit fix 2026-12-06 (§5.2 #8): persist, or the song vanishes on
+    // restart (importLocalSong already persisted; this one did not).
+    unawaited(_persistLocalSongs());
     return song;
   }
 
@@ -386,7 +389,10 @@ class KtvService {
 
     if (current?.song.id == songId) {
       current = null;
-      startNext();
+      // Audit fix 2026-12-06 (§5.2 #9): startNext() only picks the next
+      // song — playCurrent() actually starts it, or the queue advances
+      // in silence.
+      if (startNext() != null) unawaited(playCurrent());
     }
     return true;
   }

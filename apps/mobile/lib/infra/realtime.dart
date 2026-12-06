@@ -38,6 +38,13 @@ class LocalRtcAdapter implements RtcAdapter {
   ValueListenable<Map<String, double>> get speakingLevelsListenable =>
       _speakingLevels;
 
+  /// Local fallback adapter. Audit fix 2026-12-06 (§5.2 #14): this
+  /// adapter has NO real voice behind it, so [join] must never report
+  /// `joined` — callers (room screen) treat a throw here as "voice
+  /// unavailable" instead of showing a connected mic that cannot hear
+  /// or speak. [setMicPublished] still refuses while not joined, and
+  /// [setRemoteAudioEnabled]/[refreshToken] stay no-ops because there
+  /// is no remote audio or token to manage.
   @override
   Future<void> join(
     String roomId,
@@ -48,7 +55,11 @@ class LocalRtcAdapter implements RtcAdapter {
       _state = RtcConnectionState.failed;
       throw StateError('roomId and userId are required');
     }
-    _state = RtcConnectionState.joined;
+    _state = RtcConnectionState.failed;
+    throw StateError(
+      'Local voice mode has no real voice connection — '
+      'voice is unavailable.',
+    );
   }
 
   @override

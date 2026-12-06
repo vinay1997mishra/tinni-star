@@ -196,6 +196,24 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       return false;
     }
+    // Audit fix 2026-12-06 (§5.2 #12): Tinni Star is 21+. The picker
+    // defaults to 21 years ago, but the user could pick a younger date
+    // — validate the real age here, not just that a date was picked.
+    final dob = _dateOfBirth!;
+    final now = DateTime.now();
+    var age = now.year - dob.year;
+    if (now.month < dob.month ||
+        (now.month == dob.month && now.day < dob.day)) {
+      age--;
+    }
+    if (age < 21) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('You must be at least 21 years old to use Tinni Star'),
+        ),
+      );
+      return false;
+    }
     if (_selectedCountry == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select your country and flag')),
@@ -713,7 +731,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               ? null
                               : () => Navigator.of(context).push(
                                     MaterialPageRoute<void>(
-                                      builder: (_) => const LegalPolicyScreen(),
+                                      builder: (_) =>
+                                          LegalPolicyScreen(state: state),
                                     ),
                                   ),
                           child: const Text('Read Terms & Privacy'),

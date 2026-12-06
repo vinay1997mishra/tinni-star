@@ -4,8 +4,9 @@
 // mirror of the Tinni worker's family_rules.js — keep the two in sync.
 // The create cost 562,500 is already final and is NOT scaled again here.
 //
-// Observed points (exact after x1.5): Lv.4 needs 3,240,000,000 EXP,
-// Lv.17 needs 157,125,000,000 EXP. The rest of the ladder is a geometric
+// Observed points (exact after x1.5, old 8,000,000-coin scale; /160 =
+// Tinni scale): Lv.4 needs 3,240,000,000 EXP (= 20,250,000 here),
+// Lv.17 needs 157,125,000,000 EXP (= 982,031,250 here). The rest of the
 // fit through those two points (x1.3479 per level). Member/deputy limits,
 // vault rewards and weekly rewards come from the Family
 // Rules video tables and the Family Weekly Rewards video; the 510M-tier
@@ -17,7 +18,7 @@ const List<int> familyLevelExp = <int>[
   0,
   11143750,
   15025000,
-  126562,
+  20250000,
   27293750,
   36793750,
   49593750,
@@ -91,13 +92,46 @@ int familyMemberLimit(int level) {
   return (base * 1.5 + 0.5).floor();
 }
 
-/// Deputy (admin) limit per level (other app x1.5): Lv.1-5: 3 ... Lv.30+: 18.
-int familyDeputyLimit(int level) {
+/// Manager / Admin caps per family level — settled by Mr. Wrong
+/// (2026-12-06, Family Manager system). Mirror of the worker's
+/// FAMILY_ROLE_CAPS / familyRoleCaps in family_rules.js — keep the two
+/// exactly in sync. Levels between the listed anchors use the LOWER
+/// anchor's caps (floor).
+const List<({int level, int managers, int admins})> familyRoleCapsTable =
+    <({int level, int managers, int admins})>[
+      (level: 1, managers: 0, admins: 1),
+      (level: 2, managers: 1, admins: 3),
+      (level: 5, managers: 2, admins: 5),
+      (level: 10, managers: 3, admins: 10),
+      (level: 15, managers: 3, admins: 12),
+      (level: 20, managers: 4, admins: 14),
+      (level: 30, managers: 5, admins: 18),
+      (level: 40, managers: 5, admins: 21),
+      (level: 50, managers: 10, admins: 30),
+    ];
+
+/// Manager + Admin caps for [level] (lower-anchor rule between anchors).
+({int level, int managers, int admins}) familyRoleCaps(int level) {
   final l = level.clamp(1, familyMaxLevel);
-  const thresholds = <int>[6, 9, 12, 15, 18, 21, 24, 26, 28, 30];
-  final base = 2 + thresholds.where((t) => t <= l).length;
-  return (base.clamp(0, 12) * 1.5 + 0.5).floor();
+  var caps = familyRoleCapsTable.first;
+  for (final anchor in familyRoleCapsTable) {
+    if (l >= anchor.level) {
+      caps = anchor;
+    } else {
+      break;
+    }
+  }
+  return (level: l, managers: caps.managers, admins: caps.admins);
 }
+
+/// Manager limit per level (settled Dec-6 table): Lv.1: 0, Lv.2: 1,
+/// Lv.5: 2, Lv.10: 3, Lv.15: 3, Lv.20: 4, Lv.30: 5, Lv.40: 5, Lv.50: 10.
+int familyManagerLimit(int level) => familyRoleCaps(level).managers;
+
+/// Deputy (admin) limit per level (settled Dec-6 table): Lv.1: 1,
+/// Lv.2: 3, Lv.5: 5, Lv.10: 10, Lv.15: 12, Lv.20: 14, Lv.30: 18,
+/// Lv.40: 21, Lv.50: 30. (Old table was Lv.1-5: 3 ... Lv.30+: 18.)
+int familyDeputyLimit(int level) => familyRoleCaps(level).admins;
 
 /// Vault coins the family vault receives on reaching [level].
 int familyUpgradeVaultReward(int level) {
@@ -277,12 +311,12 @@ familyRulesSections = <({String title, String body})>[
         'There are currently 50 levels of families. High-level families '
         'have more gorgeous level logos, higher number limit of members, '
         'and more management appointments.\n'
-        '• Lv.1: 60 members, 3 deputies\n'
-        '• Lv.5: 90 members, 3 deputies\n'
-        '• Lv.10: 128 members, 6 deputies\n'
-        '• Lv.20: 203 members, 11 deputies\n'
-        '• Lv.30: 278 members, 18 deputies\n'
-        '• Lv.50: 495 members, 18 deputies',
+        '• Lv.1: 60 members, 0 managers, 1 admin\n'
+        '• Lv.5: 90 members, 2 managers, 5 admins\n'
+        '• Lv.10: 128 members, 3 managers, 10 admins\n'
+        '• Lv.20: 203 members, 4 managers, 14 admins\n'
+        '• Lv.30: 278 members, 5 managers, 18 admins\n'
+        '• Lv.50: 495 members, 10 managers, 30 admins',
   ),
   (
     title: 'What is a family member ranking list?',

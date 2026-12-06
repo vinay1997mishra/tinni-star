@@ -1,7 +1,8 @@
 // Family members page (Mr. Wrong, 2026-11-24): tapping the "N members"
 // section on the Family Detail page opens this full members list, like
-// in the reference video — leader first, then admins, then members, each
-// with coins and last login. And everything the Management page has:
+// in the reference video — leader first, then managers, then admins,
+// then members, each with coins and last login. And everything the
+// Management page has:
 // admin controls (make/remove admin, remove member), join requests
 // (approve/reject) and Leave Family — exactly as they are there.
 import 'package:tinnistar/app/app_state.dart';
@@ -30,8 +31,8 @@ class FamilyMembersScreen extends StatefulWidget {
   /// Snapshot from the Detail page (first paint); refreshed after actions.
   final List<Map<String, dynamic>> members;
 
-  /// The viewer's role in this family ('leader' / 'admin' / 'member'),
-  /// null when the viewer is not a member of this family.
+  /// The viewer's role in this family ('leader' / 'manager' / 'admin' /
+  /// 'member'), null when the viewer is not a member of this family.
   final String? myRole;
 
   /// Pending join requests (leader/admin only, from familyDetail).
@@ -56,13 +57,38 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
     _members = widget.members
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+    _sortMembers();
     _requests = widget.joinRequests
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     _myRole = widget.myRole;
   }
 
+  /// Role order leader -> manager -> admin -> member (same order the
+  /// server returns in familyDetail, and the worker's FAMILY_ROLES).
+  /// Sort is by role rank only (stable), so within a role the server
+  /// order (received coins desc, then joined_at) is kept.
+  static int _roleRank(String role) => switch (role) {
+    'leader' => 0,
+    'manager' => 1,
+    'admin' => 2,
+    _ => 3,
+  };
+
+  void _sortMembers() {
+    _members.sort(
+      (a, b) => _roleRank(a['role']?.toString() ?? 'member').compareTo(
+        _roleRank(b['role']?.toString() ?? 'member'),
+      ),
+    );
+  }
+
   bool get _canManage => _myRole == 'leader' || _myRole == 'admin';
+
+  /// Manager changes are leader-only (audit fix 2026-12-06): only the
+  /// family leader makes or removes a Manager — admins manage members
+  /// and join requests, not roles above their own.
+  bool get _canManageManager => _myRole == 'leader';
 
   int _asInt(dynamic value) => int.tryParse(value?.toString() ?? '') ?? 0;
 
@@ -82,6 +108,8 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
     switch (role) {
       case 'leader':
         return 'Leader';
+      case 'manager':
+        return 'Manager';
       case 'admin':
         return 'Admin';
       default:
@@ -124,6 +152,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
+        _sortMembers();
       }
       if (requests is List) {
         _requests = requests
@@ -152,18 +181,26 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
     }
   }
 
-  Future<void> _setAdmin(Map<String, dynamic> member, bool admin) async {
-    final ok = await _backend.setFamilyAdmin(
-      userId: widget.state.userId,
-      targetUserId: member['user_id'].toString(),
-      admin: admin,
+  /// Sets a member's role via POST /api/family/set-role (audit fix
+  /// 2026-12-06): role = admin | manager | member. The caller is gated
+  /// by [_canManage]/[_canManageManager] at the menu, never trusted
+  /// from the client alone — the server enforces the same roles.
+  Future<void> _setRole(Map<String, dynamic> member, String role) async {
+    final ok = await _backend.setFamilyRole(
+      familyId: widget.familyId,
+      userId: member['user_id'].toString(),
+      role: role,
     );
     if (!mounted) return;
     if (ok) {
       await _reload();
     } else {
-      _showMessage('Could not update admin');
+      _showMessage('Could not update role');
     }
+  }
+
+  Future<void> _setAdmin(Map<String, dynamic> member, bool admin) async {
+    await _setRole(member, admin ? 'admin' : 'member');
   }
 
   Future<void> _removeMember(Map<String, dynamic> member) async {
@@ -325,6 +362,13 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
                                   member,
                                   member['role'] != 'admin',
                                 );
+                              } else if (action == 'manager') {
+                                await _setRole(
+                                  member,
+                                  member['role'] == 'manager'
+                                      ? 'member'
+                                      : 'manager',
+                                );
                               } else if (action == 'remove') {
                                 await _removeMember(member);
                               }
@@ -338,6 +382,18 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
                                       : 'Make admin',
                                 ),
                               ),
+                              // Manager is leader-only (see
+                              // _canManageManager): the item is not even
+                              // offered to admins or members.
+                              if (_canManageManager)
+                                PopupMenuItem(
+                                  value: 'manager',
+                                  child: Text(
+                                    member['role'] == 'manager'
+                                        ? 'Remove manager'
+                                        : 'Make manager',
+                                  ),
+                                ),
                               const PopupMenuItem(
                                 value: 'remove',
                                 child: Text('Remove member'),

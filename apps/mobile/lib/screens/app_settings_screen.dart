@@ -129,7 +129,7 @@ class AppSettingsScreen extends StatelessWidget {
                       title: tinniStarText(language, 'privacy_statement'),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => const LegalPolicyScreen(),
+                          builder: (_) => LegalPolicyScreen(state: state),
                         ),
                       ),
                     ),

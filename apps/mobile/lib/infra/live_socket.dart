@@ -9,7 +9,9 @@
 // harmless).
 //
 // Channels: room:<roomId>, user:<userId>, game:<gameKey>.
-// URL: the Worker origin with wss:// and ?token=<session JWT>.
+// URL: the Worker origin with wss://. Audit fix 2026-12-06 (§5.2 #15):
+// the session JWT rides in the `Authorization` header, never in the URL
+// query (?token=…) where logs and proxies can leak it.
 // Several channels can be live at once (a room + a DM + a game), and
 // several screens can listen to the same channel (room + conversation
 // both watch the user channel for wallet updates), so each channel keeps
@@ -57,7 +59,9 @@ class LiveSocket {
     if (token == null || token.isEmpty) return;
     final origin = BackendApi.origin;
     if (origin.isEmpty) return;
-    // https://worker.dev -> wss://worker.dev/ws/<channel-path>?token=...
+    // https://worker.dev -> wss://worker.dev/ws/<channel-path>
+    // (audit fix 2026-12-06, §5.2 #15: JWT in the Authorization header,
+    // never in the URL query).
     final wsOrigin = origin.startsWith('https://')
         ? origin.replaceFirst('https://', 'wss://')
         : origin.replaceFirst('http://', 'ws://');
@@ -66,9 +70,14 @@ class LiveSocket {
         : channel.startsWith('user:')
             ? 'users/${Uri.encodeComponent(channel.substring(5))}'
             : 'games/${Uri.encodeComponent(channel.substring(5))}';
-    final url = '$wsOrigin/ws/$path?token=${Uri.encodeComponent(token)}';
+    final url = '$wsOrigin/ws/$path';
     try {
-      final socket = await WebSocket.connect(url);
+      final socket = await WebSocket.connect(
+        url,
+        headers: <String, dynamic>{
+          HttpHeaders.authorizationHeader: 'Bearer $token',
+        },
+      );
       conn.socket = socket;
       conn.backoffMs = 1000;
       socket.listen(
