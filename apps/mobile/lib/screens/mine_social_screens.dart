@@ -922,9 +922,10 @@ class _FamilyScreenState extends State<FamilyScreen> {
   }
 
   // Rename (Mr. Wrong, 2026-11-24): the family name and tag can each
-  // only be changed once a month (30 days). Only the leader sees this.
-  // The server enforces the rule; the dialog shows the next-change date
-  // from the last-change timestamps the server returns.
+  // only be changed once a month (30 days). Leader + manager see this
+  // (Stream 4). The server enforces the rule; the dialog shows the
+  // next-change date from the last-change timestamps the server
+  // returns.
   String _nextChangeText(int changedAt) {
     if (changedAt <= 0) return 'You can change it now';
     final next = DateTime.fromMillisecondsSinceEpoch(
@@ -986,7 +987,8 @@ class _FamilyScreenState extends State<FamilyScreen> {
             'That family name or tag is already in use',
           'content_blocked' =>
             'Family name or tag has a word that is not allowed',
-          'family_leader_required' => 'Only the family leader can rename',
+          'family_leader_required' =>
+            'Only the family leader or manager can rename',
           'nothing_to_update' => 'Nothing changed',
           _ => 'Could not update family name or tag',
         }),
@@ -1071,7 +1073,12 @@ class _FamilyScreenState extends State<FamilyScreen> {
 
   Widget _familyHome() {
     final role = family?['my_role']?.toString() ?? 'member';
-    final canManage = role == 'leader' || role == 'admin';
+    // Notice edit: leader / manager / admin (server allows all three
+    // in familyUpdateNotice). Rename below is leader + manager only
+    // (Stream 4): the manager could not even see the notice button
+    // before this, although the server already allowed it.
+    final canManage =
+        role == 'leader' || role == 'manager' || role == 'admin';
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(14),
@@ -1099,7 +1106,10 @@ class _FamilyScreenState extends State<FamilyScreen> {
                   alignment: Alignment.centerRight,
                   child: Wrap(
                     children: [
-                      if (role == 'leader')
+                      // Rename (Stream 4): leader + manager. The
+                      // server enforces the same roles + the
+                      // once-a-month rule in familyUpdateNameTag.
+                      if (role == 'leader' || role == 'manager')
                         TextButton.icon(
                           key: const Key('family-rename-open'),
                           onPressed: _rename,
