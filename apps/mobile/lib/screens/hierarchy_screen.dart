@@ -598,9 +598,10 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
     _load();
   }
 
-  /// Force-exit popup (Correction 17): floating dialog. Agree removes
-  /// the Host and auto-exchanges ALL diamonds to coins at 50%.
-  /// Cancel does nothing - the Host stays in the Agency.
+  /// Force-exit popup (Correction 17 + 24): floating dialog. Bilingual
+  /// (Correction 24) — English line first, then the same in Hindi.
+  /// Agree removes the Host and auto-exchanges ALL diamonds to coins
+  /// at 50%. Cancel does nothing - the Host stays in the Agency.
   Future<void> _showForceExitPopup() async {
     final diamonds = _int(_wallet['diamonds']);
     final agreed = await showDialog<bool>(
@@ -608,7 +609,8 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Forcefully exit'),
         content: Text(
-          'Aapke total diamonds automatic exchange ho jayenge.\n'
+          'Forcefully exit — your total diamonds will be automatically exchanged.\n'
+          'Forcefully exit karna chahte ho to aapke total diamonds automatic exchange ho jayenge.\n'
           'Total diamonds: ${_formatCoins(diamonds)}',
         ),
         actions: [
