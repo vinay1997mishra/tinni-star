@@ -14,8 +14,8 @@ String decodeHidden(List<String> fragments) =>
 /// Fragments of the backend API address.
 const List<String> kHiddenApiOriginFragments = <String>[
   'aHR0cHM6Ly90aW5u',
-  'aS1zdGFyLWFwaS5t',
-  'aXNocmFqaWk3OTkx',
+  'aS1zdGFyLWFwaS50',
+  'aW5uaXN0YXJjaGF0',
   'LndvcmtlcnMuZGV2',
 ];
 
@@ -37,3 +37,4 @@ const List<String> kHiddenAssetBaseFragments = <String>[
   'NTUzZjk4YWNkNGMz',
   'N2Fh',
 ];
+
