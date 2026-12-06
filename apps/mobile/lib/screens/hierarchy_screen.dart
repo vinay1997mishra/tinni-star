@@ -457,6 +457,23 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
   int get _leaveDaysLeft =>
       _daysLeftFor(_int(_leaveRequest?['force_exit_available_at']));
 
+  /// Agency-owner host removal (Correction 25): only on the UTC 1st
+  /// or 16th — the same days as the H1/H2 target boundaries. The
+  /// Host's own 2nd-request force exit has NO date restriction
+  /// (Correction 26) — only the 15-day wait.
+  bool get _isHostRemovalDay {
+    final day = DateTime.now().toUtc().day;
+    return day == 1 || day == 16;
+  }
+
+  /// This user's own ID (portal profile) — the agency owner is also a
+  /// Host of their own Agency, but can never remove themself.
+  String get _myUserId {
+    final profile = _portal?['profile'];
+    if (profile is! Map) return '';
+    return _string(profile['user_id']);
+  }
+
   int _daysLeftFor(int availableAtMs) {
     if (availableAtMs <= 0) return 0;
     final remaining = availableAtMs - DateTime.now().millisecondsSinceEpoch;
@@ -510,6 +527,48 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
       return;
     }
     _showMessage(accept ? 'Application approved.' : 'Application rejected.');
+    _load();
+  }
+
+  /// Remove a Host from the Agency (Correction 25): agency owner only,
+  /// only on the 1st/16th (UTC). Confirm first; the server enforces
+  /// the date and the own-agency scope. Settled earnings stay with
+  /// the Host; no diamond exchange on removal.
+  Future<void> _removeHost(Map<String, dynamic> member) async {
+    final hostId = _string(member['user_id']);
+    if (hostId.isEmpty || _busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove Host?'),
+        content: Text(
+          'Remove ${_string(member['display_name'])} (ID $hostId) from your Agency? '
+          'Their settled earnings stay in their settlement balance.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _busy = true);
+    final result = await state.backend.hierarchyRemoveHost(hostUserId: hostId);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (result == null || result['ok'] != true) {
+      _showMessage(_string(result?['error']).isNotEmpty
+          ? _string(result?['error'])
+          : 'Could not remove the Host.');
+      return;
+    }
+    _showMessage('Host removed from your Agency.');
     _load();
   }
 
@@ -598,9 +657,12 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
     _load();
   }
 
-  /// Force-exit popup (Correction 17): floating dialog. Agree removes
-  /// the Host and auto-exchanges ALL diamonds to coins at 50%.
-  /// Cancel does nothing - the Host stays in the Agency.
+  /// Force-exit popup (Correction 17 + 24 + 31/32/33): floating dialog.
+  /// Bilingual (Correction 24) — English first, then the same in Hindi.
+  /// Agree removes the Host; diamonds are NOT exchanged now — they stay
+  /// on a 3-day hold (join a new Agency within 3 days to keep them,
+  /// join after 3 days to auto-exchange them at 60%). Cancel does
+  /// nothing - the Host stays in the Agency.
   Future<void> _showForceExitPopup() async {
     final diamonds = _int(_wallet['diamonds']);
     final agreed = await showDialog<bool>(
@@ -608,7 +670,12 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Forcefully exit'),
         content: Text(
-          'Aapke total diamonds automatic exchange ho jayenge.\n'
+          'Forcefully exit — your total diamonds will be on hold for 3 days, they will NOT be exchanged now.\n'
+          'If you join a new Agency within 3 days, your diamonds will stay as they are. '
+          'If you join after 3 days, all your diamonds will be automatically exchanged to coins when you join (60%: 5 diamonds = 3 coins).\n'
+          'Forcefully exit karna chahte ho to aapke total diamonds 3 din tak hold par rahenge, abhi exchange nahi honge.\n'
+          'Agar aap 3 din ke andar nayi Agency join kar lete hain to aapke diamonds waise hi rahenge. '
+          'Agar aap 3 din ke baad join karte hain to join karte hi aapke saare diamonds automatic exchange ho jayenge (60%: 5 diamonds = 3 coins).\n'
           'Total diamonds: ${_formatCoins(diamonds)}',
         ),
         actions: [
@@ -635,8 +702,9 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
       return;
     }
     _showMessage(
-      'Force exit complete: ${_formatCoins(_int(result['exchanged_diamonds']))} '
-      'diamonds exchanged to ${_formatCoins(_int(result['coins_added']))} coins.',
+      'Force exit complete. ${_formatCoins(_int(result['held_diamonds']))} '
+      'diamonds are on hold for 3 days — join a new Agency within 3 days to keep them, '
+      'or they will auto-exchange on joining after 3 days.',
     );
     if (mounted) Navigator.pop(context);
   }
@@ -922,6 +990,24 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
                                       '${_formatCoins(member['received_coins'])} coins',
                                   progress: _double(member['target_progress_percent']) / 100,
                                 ),
+                                // Agency-owner host removal (Correction 25):
+                                // only on the UTC 1st or 16th; never self.
+                                if (role == 'agency' &&
+                                    _string(member['user_id']) != _myUserId) ...[
+                                  const SizedBox(height: 8),
+                                  if (_isHostRemovalDay)
+                                    OutlinedButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _removeHost(member),
+                                      child: const Text('Remove from Agency'),
+                                    )
+                                  else
+                                    const Text(
+                                      'Hosts can only be removed on the 1st or 16th.',
+                                      style: TextStyle(color: TinniPalette.muted),
+                                    ),
+                                ],
                               ],
                             ),
                           ),

@@ -3367,6 +3367,16 @@ class BackendApi {
     returnErrorBody: true,
   );
 
+  /// Remove a Host from the caller's own Agency (Correction 25): only
+  /// on the 1st or 16th of the month (UTC); other days the server
+  /// rejects. Owner-panel removal is separate and unrestricted.
+  Future<Map<String, dynamic>?> hierarchyRemoveHost({required String hostUserId}) => _json(
+    'POST',
+    '/hierarchy/host/remove',
+    body: <String, dynamic>{'host_user_id': hostUserId},
+    returnErrorBody: true,
+  );
+
   /// Coin sellers / merchants that can receive a settlement transfer.
   Future<Map<String, dynamic>?> settlementRecipients({String query = ''}) =>
       _json(
