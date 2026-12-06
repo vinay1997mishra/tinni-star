@@ -448,7 +448,15 @@ jobs:
             --pattern "TinniStar-latest-*.apk" \
             --dir "$RUNNER_TEMP/ts-apk" \
             --clobber
-          apk="$(find "$RUNNER_TEMP/ts-apk" -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          # Prefer the signed release APK when it exists; fall back to the
+          # debug APK only when no release asset was published.
+          apk=""
+          for candidate in TinniStar-latest-release.apk TinniStar-latest-debug.apk; do
+            if [ -f "$RUNNER_TEMP/ts-apk/$candidate" ]; then
+              apk="$RUNNER_TEMP/ts-apk/$candidate"
+              break
+            fi
+          done
           test -n "$apk"
           cp "$apk" "$RUNNER_TEMP/TinniStar-latest.apk"
 
