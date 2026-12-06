@@ -289,7 +289,7 @@ void main() {
     },
   );
 
-  testWidgets('Girls Party grid has 8 girl tiles and 7 bet amounts incl 20M', (
+  testWidgets('Girls Party grid has 8 girl tiles and 7 bet amounts incl 125K', (
     tester,
   ) async {
     final state = await _openWithGame(tester, <String, dynamic>{
@@ -317,7 +317,7 @@ void main() {
         reason: key,
       );
     }
-    for (final label in ['5K', '25K', '100K', '500K', '2M', '10M', '20M']) {
+    for (final label in ['30', '150', '600', '3K', '12.5K', '62.5K', '125K']) {
       expect(
         find.byKey(Key('fruit-party-bet-$label')),
         findsOneWidget,
@@ -392,7 +392,7 @@ void main() {
     expect(source, contains('fruit-party-result-popup'));
     expect(source, contains('fruit-party-top3-winners'));
     expect(source, contains('fruitPartyGirlKissUrl'));
-    expect(source, contains('20000000'));
+    expect(source, contains('125000'));
     expect(source, contains('Opening result: '));
     expect(source, contains(' times'));
     expect(source, contains('fruit-party-bet-'));

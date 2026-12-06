@@ -112,8 +112,9 @@ void main() {
       expect(
         roomSource,
         contains(
-          'if (arrivalEffectMember != null && effectsEnabled &&\n'
-          '              (carEffectsEnabled ||',
+          'if (arrivalEffectMember != null &&\n'
+          '                effectsEnabled &&\n'
+          '                (carEffectsEnabled ||',
         ),
       );
       expect(

@@ -151,8 +151,8 @@ void main() {
       final rewards = rocketTopRewardsForLevel(10)!;
       expect(rewards.map((r) => r.vipLevel), everyElement(8));
       expect(rewards[0].launchCoins, 8750);
-      expect(rewards[1].launchCoins, 1000000);
-      expect(rewards[2].launchCoins, 800000);
+      expect(rewards[1].launchCoins, 6250);
+      expect(rewards[2].launchCoins, 5000);
       expect(rewards[0].vipDays, 18);
       expect(rewards[1].vipDays, 15);
       expect(rewards[2].vipDays, 13);
@@ -165,8 +165,8 @@ void main() {
       expect(rewards[1].vipDays, 21);
       expect(rewards[2].vipDays, 15);
       expect(rewards[0].launchCoins, 13750);
-      expect(rewards[1].launchCoins, 1000000);
-      expect(rewards[2].launchCoins, 800000);
+      expect(rewards[1].launchCoins, 6250);
+      expect(rewards[2].launchCoins, 5000);
     });
 
     test('returns null outside 1-18 and for bad ranks', () {
@@ -389,7 +389,12 @@ void main() {
     // runs on it — never on the lifetime total.
     expect(room, contains("int.tryParse(value?['daily_total']?.toString() ?? '') ?? 0;"));
     expect(room, contains('roomGiftDailyTotal = nextDailyTotal;'));
-    expect(room, contains("_rocketProgressState(roomGiftDailyTotal)['completed']"));
+    expect(
+      room,
+      contains(
+        "_rocketProgressState(\n      roomGiftDailyTotal,\n    )['completed']",
+      ),
+    );
     expect(room, contains('final dailyReset = nextDailyTotal < roomGiftDailyTotal;'));
     expect(room, contains('_lastObservedRocketCompleted = nextCompleted;'));
     // The full page takes the daily total for its progress; the

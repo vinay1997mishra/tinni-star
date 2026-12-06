@@ -26,7 +26,19 @@ void main() {
 
     expect(picker, contains('var selectedComboCount = 1;'));
     expect(picker, contains("Key('room-gift-combo-\$count')"));
-    expect(picker, contains('const <int>[1, 7, 77, 177, 777, 7777]'));
+    expect(
+      picker,
+      contains(
+        'for (final count in const <int>[\n'
+        '                          1,\n'
+        '                          7,\n'
+        '                          77,\n'
+        '                          177,\n'
+        '                          777,\n'
+        '                          7777,\n'
+        '                        ])',
+      ),
+    );
     expect(picker, contains('selectedComboCount == count'));
     expect(picker, contains('() => selectedComboCount = count'));
     // The total charges copies x users x combo.
@@ -77,7 +89,7 @@ void main() {
     expect(source, contains('Future<void> _sendGiftCombo() async {'));
     expect(
       source,
-      contains('final sent = await _sendGiftByDefinition(\n          gift,\n          id,\n          count: _giftComboCount,\n          playEffect: !isFlyGift,\n        );'),
+      contains('final sent = await _sendGiftByDefinition(\n            gift,\n            id,\n            count: _giftComboCount,\n            playEffect: !isFlyGift,\n          );'),
     );
     expect(source, contains('setState(() => _giftComboTotal += sentCopies);'));
 

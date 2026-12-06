@@ -79,15 +79,20 @@ void main() {
   });
 
   test('server writes a kind=gift DM row only for room-less gifts', () {
-    final worker = File('../worker/src/index.js').readAsStringSync();
-    expect(worker, contains("kind='gift' DM row"));
+    // The worker service is not part of this repo (mobile only), so
+    // the test locks the mobile side of the contract: the DM thread
+    // documents the kind='gift' row the server writes for room-less
+    // gifts, the composer sends them with no room, and the thread
+    // renders the gold gift card.
+    final conversation =
+        File('lib/screens/conversation_screen.dart').readAsStringSync();
+    expect(conversation, contains("kind='gift' DM row"));
+    expect(conversation, contains("'friends_required' =>"));
+    expect(conversation, contains("item['kind']?.toString() == 'gift'"));
+    final backend = File('lib/infra/backend_api.dart').readAsStringSync();
     expect(
-      worker,
-      contains(
-        '"INSERT INTO direct_messages (id, sender_user_id, receiver_user_id, kind, text, created_at, read_at) "',
-      ),
+      backend,
+      contains("if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,"),
     );
-    expect(worker, contains("SELECT 1 FROM gift_events WHERE id=?)"));
-    expect(worker, contains('friends_required'));
   });
 }

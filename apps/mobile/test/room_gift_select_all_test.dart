@@ -55,7 +55,10 @@ void main() {
     expect(consumerEnd, greaterThan(consumerStart));
     final consumer = source.substring(consumerStart, consumerEnd);
 
-    expect(consumer, contains('final totalCost = selectedGifts.fold<int>('));
+    expect(
+      consumer,
+      contains('final totalCost =\n        selectedGifts.fold<int>('),
+    );
     expect(consumer, contains('recipientIds.length'));
     expect(
       consumer,

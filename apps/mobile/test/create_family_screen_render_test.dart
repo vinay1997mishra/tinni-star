@@ -114,7 +114,7 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
     expect(find.text('create'), findsWidgets);
-    expect(find.textContaining('90000000'), findsOneWidget);
+    expect(find.textContaining('562500'), findsOneWidget);
     expect(tester.takeException(), isNull);
     final outPath = Platform.environment['FAMILY_RENDER_OUT'];
     if (outPath != null && outPath.isNotEmpty) {

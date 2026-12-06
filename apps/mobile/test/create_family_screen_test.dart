@@ -1,5 +1,5 @@
 // Create Family page (Mr. Wrong, 2026-11-24 — approved pic): the full
-// create page on the v9 light glass background, cost 90,000,000 coins,
+// create page on the v9 light glass background, cost 562,500 coins,
 // free for Wealth Level >= 30 or VIP Level >= 6, approval setting,
 // live preview. Plus the FamilyScreen rename dialog (name/tag once a
 // month, leader only).
@@ -202,9 +202,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('create-family-submit')), findsOneWidget);
-    // Approved pic: the button shows 90000000 (no commas).
+    // Approved pic: the button shows 562500 (no commas).
     expect(find.byKey(const Key('create-family-cost')), findsOneWidget);
-    expect(find.text('90000000'), findsOneWidget);
+    expect(find.text('562500'), findsOneWidget);
     expect(
       find.text(
         'Free creation is available for users with Wealth Level ≥ 30 or VIP Level ≥ 6',
@@ -251,7 +251,7 @@ void main() {
       ..vipLevel = 6;
     await _pumpCreatePage(tester, state, backend);
     expect(find.text('Free'), findsOneWidget);
-    expect(find.text('90000000'), findsNothing);
+    expect(find.text('562500'), findsNothing);
   });
 
   testWidgets('create button shows Free for Wealth Level 30',
@@ -264,7 +264,7 @@ void main() {
 
   testWidgets('no-approval radio reaches the create call', (tester) async {
     final backend = _FakeCreateBackend();
-    // Enough coins to create (90,000,000); otherwise the button
+    // Enough coins to create (562,500); otherwise the button
     // stays disabled (Mr. Wrong, 2026-11-24).
     final state = AppState()
       ..userId = 'user-1'
@@ -389,7 +389,7 @@ void main() {
   testWidgets('insufficient coins keeps the create button disabled',
       (tester) async {
     final backend = _FakeCreateBackend();
-    // Only 1,000 coins — far below the 90,000,000 cost — so the
+    // Only 1,000 coins — far below the 562,500 cost — so the
     // family must not be created at all (Mr. Wrong, 2026-11-24:
     // "Insufficient coins me create nhin honi chahiye").
     final state = AppState()

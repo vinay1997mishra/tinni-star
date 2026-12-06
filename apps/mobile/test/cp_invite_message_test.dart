@@ -8,38 +8,35 @@ import 'package:flutter_test/flutter_test.dart';
 // sent while the receiver was away.
 void main() {
   test('CP request writes a cp_invite DM and respond records its verdict', () {
-    final social = File('../worker/src/tinni_social.js').readAsStringSync();
-    expect(social, contains("kind TEXT NOT NULL DEFAULT 'text'"));
-    expect(
-      social,
-      contains('"cp_invite"'),
-    );
-    expect(social, contains('CP invite from'));
-    expect(
-      social,
-      contains(
-        '"INSERT INTO direct_messages(id,sender_user_id,receiver_user_id,kind,text,created_at,read_at) VALUES(?,?,?,?,?,?,NULL)"',
-      ),
-    );
-    expect(social, contains('"cp_invite_accepted"'));
-    expect(social, contains('"cp_invite_rejected"'));
-    expect(
-      social,
-      contains(
-        '"UPDATE direct_messages SET kind=? WHERE kind=\'cp_invite\' AND sender_user_id=? AND receiver_user_id=?"',
-      ),
-    );
+    // The worker service is not part of this repo (mobile only), so
+    // the test locks the mobile side of the contract: the request and
+    // respond endpoints, and the thread card that renders the verdict.
+    final api = File('lib/infra/backend_api.dart').readAsStringSync();
+    expect(api, contains("'/api/cp/request'"));
+    expect(api, contains("'/api/cp/respond'"));
+    expect(api, contains("'accept': accept"));
+    final conversation =
+        File('lib/screens/conversation_screen.dart').readAsStringSync();
+    expect(conversation, contains("kind == 'cp_invite_accepted'"));
+    expect(conversation, contains('_respondToCpInvite(true)'));
+    expect(conversation, contains('_respondToCpInvite(false)'));
   });
 
   test('DM thread returns the message kind so the app can render the card',
       () {
-    final worker = File('../worker/src/index.js').readAsStringSync();
+    // The worker service is not part of this repo (mobile only): the
+    // thread endpoint returns the raw rows (kind included) and the
+    // conversation screen renders the card from the row kind.
+    final api = File('lib/infra/backend_api.dart').readAsStringSync();
     expect(
-      worker,
-      contains(
-        'SELECT m.id, m.sender_user_id, m.receiver_user_id, m.kind, m.text, m.created_at, m.read_at,',
-      ),
+      api,
+      contains('Future<List<Map<String, dynamic>>> messageThread('),
     );
+    expect(api, contains("'/api/messages/thread?user_id="));
+    final conversation =
+        File('lib/screens/conversation_screen.dart').readAsStringSync();
+    expect(conversation, contains("item['kind']"));
+    expect(conversation, contains(".startsWith('cp_invite')"));
   });
 
   test('DM thread renders a CP invite card with one-time Accept/Reject', () {

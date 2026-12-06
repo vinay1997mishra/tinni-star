@@ -28,16 +28,18 @@ void main() {
   });
 
   test('Game Room backend supports chat voice and Ludo membership', () {
+    // The worker service is not part of this repo (mobile only), so
+    // the test locks the mobile side of the contract: the Game Room
+    // chat calls plus the room Ludo endpoints the membership runs on.
     final api = File('lib/infra/backend_api.dart').readAsStringSync();
-    final worker = File('../worker/src/index.js').readAsStringSync();
 
     expect(api, contains('gameRoomMessages'));
     expect(api, contains('sendGameRoomMessage'));
     expect(api, contains('leaveGameRoom'));
-    expect(worker, contains('game_room_messages'));
-    expect(worker, contains('game_room_members WHERE room_id = ? AND user_id = ?'));
-    expect(worker, contains('join|leave|tap|messages'));
-    expect(worker, contains('async function requireLudoRoomMember'));
+    expect(api, contains('ludoState'));
+    expect(api, contains('ludoRoll'));
+    expect(api, contains('ludoMove'));
+    expect(api, contains('ludoLeave'));
   });
 }
 // Build trigger: Game Room controls + preserved 15 seats verified by CI.
