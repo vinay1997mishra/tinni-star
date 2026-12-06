@@ -196,6 +196,7 @@ class _FamilyDetailScreenState extends State<FamilyDetailScreen>
                     .map((e) => Map<String, dynamic>.from(e))
                     .toList()
               : const [],
+          family: _family,
           backend: widget.backend,
         ),
       ),

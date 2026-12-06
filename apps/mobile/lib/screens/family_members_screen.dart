@@ -21,6 +21,7 @@ class FamilyMembersScreen extends StatefulWidget {
     required this.members,
     this.myRole,
     this.joinRequests = const [],
+    this.family,
     this.backend,
   });
 
@@ -38,6 +39,11 @@ class FamilyMembersScreen extends StatefulWidget {
   /// Pending join requests (leader/admin only, from familyDetail).
   final List<Map<String, dynamic>> joinRequests;
 
+  /// Family snapshot from the Detail page (level, role_counts,
+  /// role_caps from the server); refreshed by [_reload]. Drives the
+  /// "Managers n/N • Admins n/N" caps line (Stream 4).
+  final Map<String, dynamic>? family;
+
   final BackendApi? backend;
 
   @override
@@ -50,6 +56,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
   late List<Map<String, dynamic>> _members;
   late List<Map<String, dynamic>> _requests;
   late String? _myRole;
+  late Map<String, dynamic> _family;
 
   @override
   void initState() {
@@ -62,6 +69,9 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     _myRole = widget.myRole;
+    _family = widget.family != null
+        ? Map<String, dynamic>.from(widget.family!)
+        : const <String, dynamic>{};
   }
 
   /// Role order leader -> manager -> admin -> member (same order the
@@ -91,6 +101,43 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
   bool get _canManageManager => _myRole == 'leader';
 
   int _asInt(dynamic value) => int.tryParse(value?.toString() ?? '') ?? 0;
+
+  /// Live role counts + level caps for the caps line (Stream 4).
+  /// Counts come from the server (`role_counts` in the family detail
+  /// response); the fallback counts the loaded member list. Caps come
+  /// from the server (`role_caps`); the fallback is the settled
+  /// Dec-6 caps table for the family's level.
+  Map<String, dynamic> get _roleCounts {
+    final counts = _family['role_counts'];
+    if (counts is Map) return Map<String, dynamic>.from(counts);
+    var managers = 0;
+    var admins = 0;
+    for (final member in _members) {
+      if (member['role']?.toString() == 'manager') managers++;
+      if (member['role']?.toString() == 'admin') admins++;
+    }
+    return <String, dynamic>{'manager': managers, 'admin': admins};
+  }
+
+  ({int managers, int admins}) get _roleCaps {
+    final caps = _family['role_caps'];
+    if (caps is Map) {
+      return (
+        managers: _asInt(caps['managers']),
+        admins: _asInt(caps['admins']),
+      );
+    }
+    final level = _asInt(_family['level']);
+    final table = familyRoleCaps(level == 0 ? 1 : level);
+    return (managers: table.managers, admins: table.admins);
+  }
+
+  String get _capsLine {
+    final counts = _roleCounts;
+    final caps = _roleCaps;
+    return 'Managers ${_asInt(counts['manager'])}/${caps.managers}'
+        ' • Admins ${_asInt(counts['admin'])}/${caps.admins}';
+  }
 
   // Same last-login text as the Family Management page ("Today",
   // "1 day ago", "Never logged in").
@@ -160,7 +207,10 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
       }
-      if (family is Map) _myRole = family['my_role']?.toString();
+      if (family is Map) {
+        _myRole = family['my_role']?.toString();
+        _family = Map<String, dynamic>.from(family);
+      }
     });
   }
 
@@ -245,6 +295,15 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
                   fontWeight: FontWeight.w700,
                   fontSize: 16,
                   color: Color(0xFF2A2140),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _capsLine,
+                key: const Key('family-members-role-caps'),
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF7A7390),
                 ),
               ),
               if (_canManage && _requests.isNotEmpty) ...[

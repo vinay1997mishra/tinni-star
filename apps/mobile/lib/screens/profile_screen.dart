@@ -10,6 +10,7 @@ import '../i18n/tinnistar_localization.dart';
 import '../infra/privacy_screen_protection.dart';
 import 'app_settings_screen.dart';
 import 'invite_share_screen.dart';
+import 'hierarchy_screen.dart';
 import 'recharge_screen.dart';
 import 'vip_screen.dart';
 import 'id_level_screen.dart';
@@ -775,7 +776,46 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                 ),
-                // No Trends row here (Mr. Wrong, 2026-12-06).
+                // Trends / Wealth / Medal rows (Stream 5, 2026-12-07):
+                // the screens already exist and load from the server
+                // (mine_social_screens.dart); the rows were the only
+                // missing piece in the Mine menu.
+                _MineMenuTile(
+                  icon: Icons.trending_up_rounded,
+                  accent: _MineMenuPalette.purple,
+                  title: 'Trends',
+                  subtitle: "What's hot in Tinni Star",
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => TrendsScreen(state: state),
+                    ),
+                  ),
+                ),
+                _MineMenuTile(
+                  icon: Icons.savings_rounded,
+                  accent: _MineMenuPalette.blue,
+                  title: 'Wealth Level',
+                  subtitle: 'Your wealth level and progress',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => WealthLevelScreen(state: state),
+                    ),
+                  ),
+                ),
+                _MineMenuTile(
+                  icon: Icons.emoji_events_rounded,
+                  accent: _MineMenuPalette.purple,
+                  title: 'Medal of Honor',
+                  subtitle: 'Medals of Honor you have earned',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => MedalOfHonorScreen(state: state),
+                    ),
+                  ),
+                ),
               ]),
               const SizedBox(height: 9),
               _mineMenuGroup([
@@ -832,9 +872,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   'Language, account, privacy and app settings',
                 ),
               ]),
-              // TODO (Tinni Star Phase 2): Agency / BD / Host panels go here
-              // in the Mine menu — Tinni's own agency system (targets,
-              // settlement, host earnings), built from the old Tinni code.
+              const SizedBox(height: 9),
+              // Agency / BD / Host (Tinni Star Phase 2): the user's own
+              // agency system — targets, settlement, host earnings.
+              _mineMenuGroup([
+                _MineMenuTile(
+                  key: const Key('mine-agency-host'),
+                  icon: Icons.business_rounded,
+                  accent: _MineMenuPalette.purple,
+                  title: 'Agency & Host',
+                  subtitle:
+                      'Host, Agency and BD panels — targets, members and settlement',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => HierarchyScreen(state: state),
+                    ),
+                  ),
+                ),
+              ]),
             ],
           ),
         ),

@@ -3212,4 +3212,179 @@ class BackendApi {
     },
     returnErrorBody: true,
   );
+
+  // ---- Agency / BD / Host Phase 2 (worker: /hierarchy/*) ----
+  // The server is the source of truth: roles, targets and settlement
+  // balances are all computed in the Worker; the app only displays
+  // them and sends the user's actions.
+
+  /// Active hierarchy roles for the caller (host / agency / bd) plus
+  /// pending invite / application counts. Returns null when offline.
+  Future<Map<String, dynamic>?> hierarchyRoles() => _json(
+    'GET',
+    '/hierarchy/roles',
+    returnErrorBody: true,
+  );
+
+  /// Role portal: real gift stats, target progress, members, parent
+  /// and wallet / settlement balance for one active role. The server
+  /// answers 400 ("role is not active") when the role is not held.
+  Future<Map<String, dynamic>?> hierarchyPortal({
+    required String role,
+    int? fromMillis,
+    int? toMillis,
+  }) {
+    final query = StringBuffer('/hierarchy/portal?role=${Uri.encodeQueryComponent(role)}');
+    if (fromMillis != null) query.write('&from=$fromMillis');
+    if (toMillis != null) query.write('&to=$toMillis');
+    return _json('GET', query.toString(), returnErrorBody: true);
+  }
+
+  /// Pending role invitations sent to the caller.
+  Future<List<Map<String, dynamic>>> hierarchyInvites() async {
+    final value = await _json('GET', '/hierarchy/invites');
+    final raw = value?['invites'];
+    if (raw is! List) return const <Map<String, dynamic>>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList(growable: false);
+  }
+
+  /// Invite a user to become a Host (caller must be an Agency) or an
+  /// Agency (caller must be a BD).
+  Future<Map<String, dynamic>?> hierarchyInvite({
+    required String targetUserId,
+    required String role,
+  }) => _json(
+    'POST',
+    '/hierarchy/invite',
+    body: <String, dynamic>{
+      'target_user_id': targetUserId,
+      'role': role,
+    },
+    returnErrorBody: true,
+  );
+
+  /// Accept or decline a role invitation.
+  Future<Map<String, dynamic>?> hierarchyInviteRespond({
+    required String inviteId,
+    required bool accept,
+  }) => _json(
+    'POST',
+    '/hierarchy/invite/respond',
+    body: <String, dynamic>{
+      'invite_id': inviteId,
+      'accept': accept,
+    },
+    returnErrorBody: true,
+  );
+
+  /// Update the contact info shown for one of the caller's roles.
+  Future<Map<String, dynamic>?> hierarchyContact({
+    required String role,
+    required String contact,
+  }) => _json(
+    'POST',
+    '/hierarchy/contact',
+    body: <String, dynamic>{
+      'role': role,
+      'contact': contact,
+    },
+    returnErrorBody: true,
+  );
+
+  /// Create the caller's own Agency (also makes them a Host of it).
+  Future<Map<String, dynamic>?> hierarchyAgencyCreate() => _json(
+    'POST',
+    '/hierarchy/agency/create',
+    body: const <String, dynamic>{},
+    returnErrorBody: true,
+  );
+
+  /// Apply to join an Agency as a Host. The Agency Owner approves.
+  Future<Map<String, dynamic>?> hierarchyApply({
+    required String agencyUserId,
+  }) => _json(
+    'POST',
+    '/hierarchy/apply',
+    body: <String, dynamic>{'agency_user_id': agencyUserId},
+    returnErrorBody: true,
+  );
+
+  /// Pending Host applications to the caller's Agency.
+  Future<List<Map<String, dynamic>>> hierarchyApplications() async {
+    final value = await _json('GET', '/hierarchy/applications');
+    final raw = value?['applications'];
+    if (raw is! List) return const <Map<String, dynamic>>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList(growable: false);
+  }
+
+  /// Approve or reject a Host application to the caller's Agency.
+  Future<Map<String, dynamic>?> hierarchyApplicationRespond({
+    required String applicationId,
+    required bool accept,
+  }) => _json(
+    'POST',
+    '/hierarchy/application/respond',
+    body: <String, dynamic>{
+      'application_id': applicationId,
+      'accept': accept,
+    },
+    returnErrorBody: true,
+  );
+
+  /// Leave the caller's Agency as a Host.
+  Future<Map<String, dynamic>?> hierarchyLeave() => _json(
+    'POST',
+    '/hierarchy/leave',
+    body: const <String, dynamic>{'role': 'host'},
+    returnErrorBody: true,
+  );
+
+  /// Coin sellers / merchants that can receive a settlement transfer.
+  Future<Map<String, dynamic>?> settlementRecipients({String query = ''}) =>
+      _json(
+        'GET',
+        '/wallet/settlement/recipients?q=${Uri.encodeQueryComponent(query)}',
+        returnErrorBody: true,
+      );
+
+  /// Transfer settlement dollars (min $3, all roles — enforced server-side)
+  /// to a coin seller / merchant.
+  Future<Map<String, dynamic>?> settlementTransfer({
+    required String recipientUserId,
+    required int usdCents,
+    required String senderRole,
+    String recipientRole = '',
+  }) => _json(
+    'POST',
+    '/wallet/settlement/transfer',
+    body: <String, dynamic>{
+      'recipient_user_id': recipientUserId,
+      'usd_cents': usdCents,
+      'sender_role': senderRole,
+      if (recipientRole.isNotEmpty) 'recipient_role': recipientRole,
+    },
+    returnErrorBody: true,
+  );
+
+  /// The caller's past settlement transfers for one role.
+  Future<List<Map<String, dynamic>>> settlementTransfers({
+    required String role,
+  }) async {
+    final value = await _json(
+      'GET',
+      '/wallet/settlement/transfers?role=${Uri.encodeQueryComponent(role)}',
+    );
+    final raw = value?['transfers'];
+    if (raw is! List) return const <Map<String, dynamic>>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList(growable: false);
+  }
 }
