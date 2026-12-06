@@ -3337,11 +3337,33 @@ class BackendApi {
     returnErrorBody: true,
   );
 
-  /// Leave the caller's Agency as a Host.
+  /// Send a leave request as a Host (Correction 17): the 1st request
+  /// gives the Agency Owner 15 days to remove the Host; after 15 days
+  /// a 2nd request enables force exit. Returns the leave request state.
   Future<Map<String, dynamic>?> hierarchyLeave() => _json(
     'POST',
     '/hierarchy/leave',
     body: const <String, dynamic>{'role': 'host'},
+    returnErrorBody: true,
+  );
+
+  /// Pending leave requests for the caller's Agency (agency owner).
+  Future<List<Map<String, dynamic>>> hierarchyLeaveRequests() async {
+    final value = await _json('GET', '/hierarchy/leave/requests');
+    final raw = value?['leave_requests'];
+    if (raw is! List) return const <Map<String, dynamic>>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList(growable: false);
+  }
+
+  /// Force exit after the 2nd leave request (Correction 17): the Host
+  /// is removed and ALL diamonds auto-exchange to coins at 50%.
+  Future<Map<String, dynamic>?> hierarchyForceExit() => _json(
+    'POST',
+    '/hierarchy/leave/force-exit',
+    body: const <String, dynamic>{},
     returnErrorBody: true,
   );
 

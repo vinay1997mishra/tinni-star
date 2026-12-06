@@ -350,6 +350,7 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
   List<Map<String, dynamic>> _transfers = const [];
   bool _loading = true;
   bool _busy = false;
+  bool _forceExitPopupShown = false;
   String? _error;
 
   AppState get state => widget.state;
@@ -394,6 +395,14 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
         _contactController.text = _string(_portal!['contact']);
       }
     });
+    // Leave-request flow (Correction 17): when the 2nd request is in and
+    // force exit is available, the floating popup opens on this screen.
+    if (role == 'host' && _forceExitAvailable && !_forceExitPopupShown) {
+      _forceExitPopupShown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showForceExitPopup();
+      });
+    }
   }
 
   void _showMessage(String text) {
@@ -422,6 +431,37 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList(growable: false);
+  }
+
+  /// The Host's own pending leave request, if any (Correction 17).
+  Map<String, dynamic>? get _leaveRequest {
+    final raw = _portal?['leave_request'];
+    return raw is Map ? Map<String, dynamic>.from(raw) : null;
+  }
+
+  /// Pending leave requests from this Agency's Hosts (agency portal).
+  List<Map<String, dynamic>> get _leaveRequests {
+    final raw = _portal?['leave_requests'];
+    if (raw is! List) return const <Map<String, dynamic>>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList(growable: false);
+  }
+
+  bool get _forceExitAvailable =>
+      _leaveRequest != null &&
+      _leaveRequest!['force_exit_available'] == true;
+
+  /// Whole days left before the Agency Owner's 15-day window ends.
+  int get _leaveDaysLeft =>
+      _daysLeftFor(_int(_leaveRequest?['force_exit_available_at']));
+
+  int _daysLeftFor(int availableAtMs) {
+    if (availableAtMs <= 0) return 0;
+    final remaining = availableAtMs - DateTime.now().millisecondsSinceEpoch;
+    if (remaining <= 0) return 0;
+    return (remaining / 86400000).ceil();
   }
 
   bool get _isAgencyOwnerHost {
@@ -491,14 +531,36 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
     _showMessage('Contact info saved.');
   }
 
+  /// Leave flow (Correction 17): leave is request-based, NOT immediate.
+  /// No request -> confirm + send the 1st request (Agency Owner gets 15
+  /// days). 1st request pending + 15 days over -> confirm + send the 2nd
+  /// request, then the force-exit popup opens. 2nd request pending ->
+  /// the force-exit popup opens directly.
   Future<void> _leave() async {
+    final request = _leaveRequest;
+    final stage = _string(request?['stage']);
+    if (_forceExitAvailable) {
+      await _showForceExitPopup();
+      return;
+    }
+    if (request != null && stage == 'first' && _leaveDaysLeft > 0) {
+      _showMessage(
+        'Leave request already sent. Your Agency owner has '
+        '$_leaveDaysLeft days left to remove you.',
+      );
+      return;
+    }
+    final second = request != null && stage == 'first';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Leave your Agency?'),
-        content: const Text(
-          'Your Host role will be removed. Earnings already settled '
-          'stay in your settlement balance.',
+        title: Text(
+          second ? 'Send a second leave request?' : 'Request to leave your Agency?',
+        ),
+        content: Text(
+          second
+              ? '15 days have passed. Sending a second request lets you force exit: your total diamonds will be automatically exchanged.'
+              : 'Your Agency owner will have 15 days to remove you. If they do not, you can send a second request and force exit. Your settled earnings stay in your settlement balance.',
         ),
         actions: [
           TextButton(
@@ -507,7 +569,7 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Leave'),
+            child: const Text('Send request'),
           ),
         ],
       ),
@@ -520,10 +582,62 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
     if (result == null || result['ok'] != true) {
       _showMessage(_string(result?['error']).isNotEmpty
           ? _string(result?['error'])
-          : 'Could not leave the Agency.');
+          : 'Could not send the leave request.');
       return;
     }
-    _showMessage('You left your Agency.');
+    final updated = result['leave_request'];
+    if (updated is Map && updated['force_exit_available'] == true) {
+      _showMessage('Second leave request sent.');
+      await _load();
+      if (mounted) await _showForceExitPopup();
+      return;
+    }
+    _showMessage(
+      second ? 'Second leave request sent.' : 'Leave request sent to your Agency owner.',
+    );
+    _load();
+  }
+
+  /// Force-exit popup (Correction 17): floating dialog. Agree removes
+  /// the Host and auto-exchanges ALL diamonds to coins at 50%.
+  /// Cancel does nothing - the Host stays in the Agency.
+  Future<void> _showForceExitPopup() async {
+    final diamonds = _int(_wallet['diamonds']);
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Forcefully exit'),
+        content: Text(
+          'Aapke total diamonds automatic exchange ho jayenge.\n'
+          'Total diamonds: ${_formatCoins(diamonds)}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Agree'),
+          ),
+        ],
+      ),
+    );
+    if (agreed != true || _busy) return;
+    setState(() => _busy = true);
+    final result = await state.backend.hierarchyForceExit();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (result == null || result['ok'] != true) {
+      _showMessage(_string(result?['error']).isNotEmpty
+          ? _string(result?['error'])
+          : 'Could not force exit.');
+      return;
+    }
+    _showMessage(
+      'Force exit complete: ${_formatCoins(_int(result['exchanged_diamonds']))} '
+      'diamonds exchanged to ${_formatCoins(_int(result['coins_added']))} coins.',
+    );
     if (mounted) Navigator.pop(context);
   }
 
@@ -882,6 +996,37 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
                             ),
                           ),
                       ],
+                      // Leave requests (Correction 17): Hosts asking to
+                      // leave. The Agency Owner removes Hosts from the
+                      // Owner panel only - there is no in-app remove.
+                      if (role == 'agency' && _leaveRequests.isNotEmpty) ...[
+                        const _SectionTitle('Leave requests'),
+                        for (final item in _leaveRequests)
+                          _HierarchyCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _string(item['display_name']),
+                                  style: const TextStyle(
+                                    color: TinniPalette.cream,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  'ID ${_string(item['user_id'])}'
+                                  ' • ${_string(item['stage']) == 'second' ? 'Second request - can force exit' : '${_daysLeftFor(_int(item['force_exit_available_at']))} days left'}',
+                                  style: const TextStyle(color: TinniPalette.muted),
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'Remove this Host from the Owner panel.',
+                                  style: TextStyle(color: TinniPalette.muted),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                       const _SectionTitle('Contact info'),
                       _HierarchyCard(
                         child: Column(
@@ -929,10 +1074,29 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
                       ],
                       if (role == 'host' && !_isAgencyOwnerHost) ...[
                         const SizedBox(height: 16),
-                        OutlinedButton(
-                          onPressed: _busy ? null : _leave,
-                          child: const Text('Leave my Agency'),
-                        ),
+                        // Leave (Correction 17): request-based. Button
+                        // label follows the request state.
+                        if (_leaveRequest == null)
+                          OutlinedButton(
+                            onPressed: _busy ? null : _leave,
+                            child: const Text('Leave my Agency'),
+                          )
+                        else if (_forceExitAvailable)
+                          OutlinedButton(
+                            onPressed: _busy ? null : _leave,
+                            child: const Text('Forcefully exit'),
+                          )
+                        else if (_leaveDaysLeft <= 0)
+                          OutlinedButton(
+                            onPressed: _busy ? null : _leave,
+                            child: const Text('Send second leave request'),
+                          )
+                        else
+                          Text(
+                            'Leave request sent. Your Agency owner has '
+                            '$_leaveDaysLeft days left to remove you.',
+                            style: const TextStyle(color: TinniPalette.muted),
+                          ),
                       ],
                     ],
                   ),
