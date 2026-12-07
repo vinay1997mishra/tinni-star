@@ -2287,7 +2287,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                               ? null
                               : () async {
                                   final name = await NavGuard.showPopup<String>(
-                                    context: context,
+                                    context: sheetContext,
                                     builder: (dialogContext) {
                                       final editController =
                                           TextEditingController(text: tagName);
@@ -7992,7 +7992,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   FilledButton.icon(
                     onPressed: () async {
                       final values = await NavGuard.showPopup<(int, int)>(
-                        context: context,
+                        context: sheetContext,
                         builder: (dialogContext) {
                           const allowed = <int, List<int>>{
                             5: <int>[
