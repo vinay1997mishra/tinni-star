@@ -409,7 +409,17 @@ class _LoginScreenState extends State<LoginScreen> {
           FilledButton(
             onPressed: () {
               final value = emailController.text.trim();
-              if (value.contains('@')) Navigator.pop(dialogContext, value);
+              if (value.contains('@')) {
+                Navigator.pop(dialogContext, value);
+              } else {
+                // Tap feedback (2026-12-07): an invalid email used to make
+                // the button do nothing at all — tell the user instead.
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enter a valid email address'),
+                  ),
+                );
+              }
             },
             child: const Text('Send OTP'),
           ),
@@ -455,6 +465,14 @@ class _LoginScreenState extends State<LoginScreen> {
               final value = otpController.text.trim();
               if (RegExp(r'^\d{6}$').hasMatch(value)) {
                 Navigator.pop(dialogContext, value);
+              } else {
+                // Tap feedback (2026-12-07): a short/wrong OTP used to make
+                // the button do nothing at all — tell the user instead.
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enter the 6-digit OTP'),
+                  ),
+                );
               }
             },
             child: const Text('Verify'),
@@ -518,6 +536,19 @@ class _LoginScreenState extends State<LoginScreen> {
               final value = passwordController.text;
               if (value.length >= 8 && value == confirmController.text) {
                 Navigator.pop(dialogContext, value);
+              } else {
+                // Tap feedback (2026-12-07): a short or mismatched password
+                // used to make the button do nothing at all — tell the
+                // user instead.
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      value.length < 8
+                          ? 'Password must be at least 8 characters'
+                          : 'Passwords do not match',
+                    ),
+                  ),
+                );
               }
             },
             child: const Text('Create'),
