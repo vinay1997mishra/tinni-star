@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/nav_guard.dart';
 import 'dart:math' as math;
 
 import 'package:tinnistar/app/app_state.dart';
@@ -274,7 +275,7 @@ class _RocketRoomPageState extends State<RocketRoomPage> {
   }
 
   void _showHelp() {
-    showDialog<void>(
+    NavGuard.showPopup<void>(
       context: context,
       builder: (context) => AlertDialog(
         key: const Key('rocket-room-help-dialog'),
@@ -304,7 +305,7 @@ class _RocketRoomPageState extends State<RocketRoomPage> {
   }
 
   void _showRecords() {
-    showDialog<void>(
+    NavGuard.showPopup<void>(
       context: context,
       builder: (context) => AlertDialog(
         key: const Key('rocket-room-record-dialog'),
@@ -516,7 +517,7 @@ class _RocketRoomPageState extends State<RocketRoomPage> {
   }
 
   void _openGiftRanking() {
-    Navigator.of(context).push<void>(
+    NavGuard.push<void>(context, 
       MaterialPageRoute<void>(
         builder: (_) => RoomGiftRankingScreen(
           roomId: widget.roomId,

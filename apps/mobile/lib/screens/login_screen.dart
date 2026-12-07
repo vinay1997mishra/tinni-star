@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import '../core/nav_guard.dart';
 
 import 'package:country_picker/country_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -105,7 +106,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _pickAvatar() async {
-    final source = await showModalBottomSheet<ImageSource>(
+    final source = await NavGuard.showSheet<ImageSource>(
       context: context,
       backgroundColor: Colors.transparent,
       showDragHandle: true,
@@ -166,7 +167,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _pickDateOfBirth() async {
     final now = DateTime.now();
-    final selected = await showDatePicker(
+    final selected = await NavGuard.pickDate(
       context: context,
       initialDate: _dateOfBirth ?? _defaultDateOfBirthFor21Plus(),
       firstDate: DateTime(1900),
@@ -184,7 +185,7 @@ class _LoginScreenState extends State<LoginScreen> {
     // the `material_ui` fork — the package sheet never opens on tap.
     // Build the sheet with the app's own widgets and the package's
     // country data instead.
-    showModalBottomSheet<void>(
+    NavGuard.showSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -321,7 +322,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (state.signingIn || _savingProfile) return;
     final emailController = TextEditingController();
     final passwordController = TextEditingController();
-    final action = await showDialog<String>(
+    final action = await NavGuard.showPopup<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Email / Gmail Login'),
@@ -373,7 +374,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted || action == null) return;
 
     if (action == 'reset') {
-      final result = await Navigator.of(context).push<String>(
+      final result = await NavGuard.push<String>(context, 
         MaterialPageRoute<String>(
           builder: (_) => ResetPasswordScreen(
             state: state,
@@ -416,7 +417,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     if (!_validateProfile()) return;
     final emailController = TextEditingController(text: initialEmail);
-    final email = await showDialog<String>(
+    final email = await NavGuard.showPopup<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Create Email ID'),
@@ -469,7 +470,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (requestId.isEmpty) return;
 
     final otpController = TextEditingController();
-    final otp = await showDialog<String>(
+    final otp = await NavGuard.showPopup<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Verify Email OTP'),
@@ -524,7 +525,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final passwordController = TextEditingController();
     final confirmController = TextEditingController();
-    final password = await showDialog<String>(
+    final password = await NavGuard.showPopup<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Create Tinni Star Password'),
@@ -814,7 +815,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: TextButton(
                           onPressed: busy
                               ? null
-                              : () => Navigator.of(context).push(
+                              : () => NavGuard.push(context, 
                                     MaterialPageRoute<void>(
                                       builder: (_) =>
                                           LegalPolicyScreen(state: state),

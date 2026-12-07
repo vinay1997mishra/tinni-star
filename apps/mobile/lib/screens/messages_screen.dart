@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/nav_guard.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -96,7 +97,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Future<void> _openConversation(DirectMessage item) async {
-    await Navigator.of(context).push<void>(
+    await NavGuard.push<void>(context, 
       MaterialPageRoute<void>(
         builder: (_) => ConversationScreen(
           state: state,
@@ -153,7 +154,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final remainingMs = (45000 - elapsedMs).clamp(5000, 45000);
     var dialogOpen = true;
     Timer? ringTimer;
-    final accept = await showDialog<bool>(
+    final accept = await NavGuard.showPopup<bool>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
@@ -210,7 +211,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       return;
     }
     final next = Map<String, dynamic>.from(nextRaw);
-    await Navigator.of(context).push<void>(
+    await NavGuard.push<void>(context, 
       MaterialPageRoute<void>(
         builder: (_) => DirectCallScreen(
           state: state,
@@ -244,7 +245,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Future<void> _openOfficial() async {
-    await Navigator.of(context).push<void>(
+    await NavGuard.push<void>(context, 
       MaterialPageRoute<void>(
         builder: (_) => _SystemFeedScreen(
           title: 'Tinni Star Official',
@@ -284,7 +285,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       }
     }
     if (!mounted) return;
-    await Navigator.of(context).push<void>(
+    await NavGuard.push<void>(context, 
       MaterialPageRoute<void>(
         builder: (_) => _SystemFeedScreen(
           title: 'Activity',
@@ -401,7 +402,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   // Inbox message mute + delete (Vinay, 2026-11-21): long-press a
   // conversation to mute its notifications or delete the whole chat.
   Future<void> _showConversationActions(DirectMessage item) async {
-    final action = await showModalBottomSheet<String>(
+    final action = await NavGuard.showSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => TinniPanel(
@@ -459,7 +460,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Future<void> _confirmDeleteConversation(DirectMessage item) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await NavGuard.showPopup<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         key: const Key('message-delete-confirm'),

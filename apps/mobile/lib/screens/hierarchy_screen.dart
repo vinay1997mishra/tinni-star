@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../core/nav_guard.dart';
 
 import '../app/app_state.dart';
 import '../ui/tinni_style.dart';
@@ -79,7 +80,7 @@ class _HierarchyScreenState extends State<HierarchyScreen> {
   }
 
   Future<void> _openPortal(String role) async {
-    await Navigator.push<void>(
+    await NavGuard.push<void>(
       context,
       MaterialPageRoute<void>(
         builder: (_) => HierarchyPortalScreen(state: state, role: role),
@@ -537,7 +538,7 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
   Future<void> _removeHost(Map<String, dynamic> member) async {
     final hostId = _string(member['user_id']);
     if (hostId.isEmpty || _busy) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await NavGuard.showPopup<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Remove Host?'),
@@ -610,7 +611,7 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
       return;
     }
     final second = request != null && stage == 'first';
-    final confirmed = await showDialog<bool>(
+    final confirmed = await NavGuard.showPopup<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(
@@ -665,7 +666,7 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
   /// nothing - the Host stays in the Agency.
   Future<void> _showForceExitPopup() async {
     final diamonds = _int(_wallet['diamonds']);
-    final agreed = await showDialog<bool>(
+    final agreed = await NavGuard.showPopup<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Forcefully exit'),
@@ -724,7 +725,7 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
     final recipientController = TextEditingController();
     String recipientRole = 'coin_seller';
     String? dialogError;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await NavGuard.showPopup<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
@@ -937,7 +938,7 @@ class _HierarchyPortalScreenState extends State<HierarchyPortalScreen> {
                               const SizedBox(height: 8),
                               OutlinedButton(
                                 onPressed: () {
-                                  Navigator.push<void>(
+                                  NavGuard.push<void>(
                                     context,
                                     MaterialPageRoute<void>(
                                       builder: (_) =>

@@ -6,6 +6,7 @@
 // admin controls (make/remove admin, remove member), join requests
 // (approve/reject) and Leave Family — exactly as they are there.
 import 'package:tinnistar/app/app_state.dart';
+import '../core/nav_guard.dart';
 import 'package:tinnistar/infra/backend_api.dart';
 import 'package:tinnistar/infra/family_rules.dart';
 import 'package:material_ui/material_ui.dart';
@@ -176,7 +177,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
   Future<void> _openMemberProfile(Map<String, dynamic> member) async {
     final userId = member['user_id']?.toString() ?? '';
     if (userId.isEmpty) return;
-    await Navigator.push<void>(
+    await NavGuard.push<void>(
       context,
       MaterialPageRoute<void>(
         builder: (_) => PublicProfileScreen(

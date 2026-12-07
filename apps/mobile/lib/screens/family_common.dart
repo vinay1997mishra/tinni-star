@@ -2,6 +2,7 @@
 // Family page uses the SAME v9 light glass purple+gold background
 // (family_bg_light.png) — NOT the other app's dark background.
 import 'package:tinnistar/infra/backend_api.dart';
+import '../core/nav_guard.dart';
 import 'package:tinnistar/infra/family_rules.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -213,7 +214,7 @@ class FamilyProgressBar extends StatelessWidget {
 
 /// Open the Family Rules screen ("?" button).
 void openFamilyRules(BuildContext context) {
-  Navigator.push(
+  NavGuard.push(
     context,
     MaterialPageRoute(builder: (_) => const FamilyRulesScreen()),
   );

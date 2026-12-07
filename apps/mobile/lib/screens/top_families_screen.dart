@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/nav_guard.dart';
 
 import 'package:tinnistar/app/app_state.dart';
 import 'package:tinnistar/infra/backend_api.dart';
@@ -144,7 +145,7 @@ class _TopFamiliesScreenState extends State<TopFamiliesScreen> {
     // The full Create Family page (Mr. Wrong, 2026-11-24). The small
     // dialog below (_CreateFamilyDialog) is superseded and stays
     // unwired in this file.
-    await Navigator.push<void>(
+    await NavGuard.push<void>(
       context,
       MaterialPageRoute<void>(
         builder: (_) =>
@@ -178,7 +179,7 @@ class _TopFamiliesScreenState extends State<TopFamiliesScreen> {
   Future<void> _showFamilyDialog(Map<String, dynamic> row) async {
     final level = TopFamiliesScreen.familyLevelOf(row);
     final levelColor = TinniPalette.familyLevelColor(level);
-    await showDialog<void>(
+    await NavGuard.showPopup<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(row['name']?.toString() ?? 'Family'),
@@ -258,7 +259,7 @@ class _TopFamiliesScreenState extends State<TopFamiliesScreen> {
   }
 
   void _showHelp() {
-    showDialog<void>(
+    NavGuard.showPopup<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Top Families of the Month'),
@@ -730,7 +731,7 @@ class _TopFamiliesScreenState extends State<TopFamiliesScreen> {
                             // (Mr. Wrong, 2026-11-24). The Join page pops
                             // `true` when the user joined directly.
                             onPressed: () async {
-                              final joined = await Navigator.push<bool>(
+                              final joined = await NavGuard.push<bool>(
                                 context,
                                 MaterialPageRoute<bool>(
                                   builder: (_) => FamilyJoinScreen(

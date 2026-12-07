@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../core/nav_guard.dart';
 
 import '../app/app_state.dart';
 import '../infra/backend_api.dart';
@@ -90,7 +91,7 @@ class _LegalPolicyScreenState extends State<LegalPolicyScreen> {
   bool _deleting = false;
 
   Future<void> _deleteAccount() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await NavGuard.showPopup<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete your account?'),
@@ -148,7 +149,7 @@ class _LegalPolicyScreenState extends State<LegalPolicyScreen> {
     // The server answered but did not delete (e.g. 404 / endpoint not
     // available yet): fall back to contacting support, and say so
     // plainly instead of claiming the account was deleted.
-    await showDialog<void>(
+    await NavGuard.showPopup<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Account deletion is not available yet'),

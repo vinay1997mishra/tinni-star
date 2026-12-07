@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/nav_guard.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -80,7 +81,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   }
 
   void _openRoom(RoomSummary room) {
-    Navigator.of(context).push(
+    NavGuard.push(context, 
       MaterialPageRoute<void>(
         builder: (_) => RoomScreen(state: state, room: room),
       ),
@@ -89,7 +90,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
 
   void _openUser(String userId) {
     if (userId.isEmpty) return;
-    Navigator.of(context).push(
+    NavGuard.push(context, 
       MaterialPageRoute<void>(
         builder: (_) => PublicProfileScreen(state: state, userId: userId),
       ),

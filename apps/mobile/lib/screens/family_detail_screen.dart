@@ -8,6 +8,7 @@
 // crystal models), stats, actions (Members / Room), Top
 // Members, Members (search), Family Room.
 import 'package:tinnistar/app/app_state.dart';
+import '../core/nav_guard.dart';
 import 'package:tinnistar/infra/backend_api.dart';
 import 'package:material_ui/material_ui.dart';
 import 'family_common.dart';
@@ -139,7 +140,7 @@ class _FamilyDetailScreenState extends State<FamilyDetailScreen>
   }
 
   void _openMonthlyRanking() {
-    Navigator.push(
+    NavGuard.push(
       context,
       MaterialPageRoute(
         builder: (_) => FamilyMonthlyRankingScreen(
@@ -154,7 +155,7 @@ class _FamilyDetailScreenState extends State<FamilyDetailScreen>
   void _openRoom(Map<String, dynamic> room) {
     final roomId = room['id']?.toString() ?? '';
     if (roomId.isEmpty) return;
-    Navigator.push(
+    NavGuard.push(
       context,
       MaterialPageRoute(
         builder: (_) => RoomScreen(
@@ -181,7 +182,7 @@ class _FamilyDetailScreenState extends State<FamilyDetailScreen>
   // viewer's role and the pending requests from this detail snapshot.
   void _openMembers(List<Map<String, dynamic>> members) {
     final requests = _detail?['join_requests'];
-    Navigator.push(
+    NavGuard.push(
       context,
       MaterialPageRoute(
         builder: (_) => FamilyMembersScreen(

@@ -6,6 +6,7 @@
 //
 // NOTE (Tinni Star): no Lucky Wheel — the wheel banner is removed.
 import 'package:tinnistar/app/app_state.dart';
+import '../core/nav_guard.dart';
 import 'package:tinnistar/infra/backend_api.dart';
 import 'package:material_ui/material_ui.dart';
 import 'create_family_screen.dart';
@@ -78,7 +79,7 @@ class _FamilyJoinScreenState extends State<FamilyJoinScreen> {
   }
 
   void _openDetail(Map<String, dynamic> family) {
-    Navigator.push(
+    NavGuard.push(
       context,
       MaterialPageRoute(
         builder: (_) => FamilyDetailScreen(
@@ -91,7 +92,7 @@ class _FamilyJoinScreenState extends State<FamilyJoinScreen> {
   }
 
   Future<void> _create() async {
-    final created = await Navigator.push<String?>(
+    final created = await NavGuard.push<String?>(
       context,
       MaterialPageRoute<String?>(
         builder: (_) => CreateFamilyScreen(state: widget.state),

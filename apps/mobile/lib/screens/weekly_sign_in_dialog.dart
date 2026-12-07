@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../core/nav_guard.dart';
 
 import '../app/app_state.dart';
 import '../ui/weekly_signin_panel_data.dart';
@@ -28,7 +29,7 @@ Future<void> showWeeklySignInDialog(
   BuildContext context, {
   required AppState state,
 }) async {
-  await showDialog<void>(
+  await NavGuard.showPopup<void>(
     context: context,
     barrierDismissible: false,
     barrierColor: const Color(0xB300020C),
@@ -45,7 +46,7 @@ Future<bool> _showWeeklyRewardReceipt(
 
   // Returns true when the user taps OK (close the whole popup) and
   // false when the user taps X (close only this receipt).
-  final confirmed = await showDialog<bool>(
+  final confirmed = await NavGuard.showPopup<bool>(
     context: context,
     barrierDismissible: false,
     barrierColor: const Color(0xB800020C),
