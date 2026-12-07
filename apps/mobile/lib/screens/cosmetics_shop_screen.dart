@@ -214,6 +214,11 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
       ),
     );
     controller.dispose();
+    // Tap feedback (2026-12-07): an empty recipient used to close the
+    // dialog and then silently do nothing — tell the user instead.
+    if (recipient != null && recipient.isEmpty && mounted) {
+      _notice('Enter a recipient ID.');
+    }
     if (recipient == null || recipient.isEmpty || !mounted) return;
     if (recipient == widget.state.userId ||
         recipient == widget.state.customVipId) {
