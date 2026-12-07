@@ -24,6 +24,7 @@ import '../h5/h5_page.dart';
 import '../background/room_foreground_service.dart';
 import '../background/room_permission_bridge.dart';
 import '../infra/backend_api.dart';
+import '../infra/gift_media_cache.dart';
 import '../infra/live_socket.dart';
 import '../infra/agora_rtc.dart';
 import '../infra/local_message_cache.dart';
@@ -4023,6 +4024,24 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  // Gift disk cache warm-up (Tinni, 2026-12-07): download the tile PNGs
+  // that are not cached yet and delete files for gifts that left the
+  // catalog. Runs in the background; a failure here never breaks the box.
+  Future<void> _warmGiftMediaCache(
+    List<Map<String, dynamic>> catalog,
+  ) async {
+    try {
+      final keys = <String>{
+        for (final gift in catalog)
+          if ((gift['asset_key']?.toString() ?? '').trim().isNotEmpty)
+            gift['asset_key'].toString().trim(),
+      };
+      final backend = widget.state.backend;
+      await GiftMediaCache.instance.prefetchMissing(backend, keys);
+      await GiftMediaCache.instance.pruneOrphans(keys);
+    } catch (_) {}
+  }
+
   Future<void> _sendGiftToSeatUserImpl(String receiverId) async {
     // Separate calls (no combined gifts API any more): refreshWallet
     // for the authoritative server balance + giftCatalog for the
@@ -4041,6 +4060,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         catalog = <Map<String, dynamic>>[];
       }
     }
+    // Disk cache warm-up (Tinni, 2026-12-07): prefetch missing tile PNGs
+    // in the background and drop orphaned files, so the next open is
+    // instant. Skipped when the catalog is empty — an empty catalog on a
+    // network failure must not wipe the cached tiles.
+    if (catalog.isNotEmpty) unawaited(_warmGiftMediaCache(catalog));
     if (!mounted) return;
     List<Map<String, dynamic>> fetchedMembers;
     try {
