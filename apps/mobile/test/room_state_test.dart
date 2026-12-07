@@ -151,7 +151,7 @@ void main() {
     expect(source, contains('void _applyRoomControls('));
   });
 
-  test('top bar has no lamp button; the gold lamp stays the Magic Lamp gift asset', () {
+  test('top bar has no lamp button; the gold lamp asset stays bundled', () {
     final source = File('lib/screens/room_screen.dart').readAsStringSync();
     // The lamp button was removed from the room top bar, so no lamp
     // painter or lamp button remains in the room screen.
@@ -159,11 +159,9 @@ void main() {
     expect(source, isNot(contains('CustomPaint(painter:')));
     expect(source, isNot(contains("key: const Key('room-header-gold-lamp')")));
     expect(source, isNot(contains("'assets/images/gold_lamp.png'")));
-    // The gold lamp image itself stays: it is the Magic Lamp gift's
-    // bundled asset (offline catalog fallback), not a painted lamp.
-    final api = File('lib/infra/backend_api.dart').readAsStringSync();
-    expect(api, contains("'id': 'magic-lamp'"));
-    expect(api, contains("'local_asset': 'assets/images/gold_lamp.png'"));
+    // The gold lamp image itself stays bundled (the 384 old gifts are
+    // gone, Tinni 2026-12-07, so there is no 'magic-lamp' catalog entry
+    // in backend_api any more — but the bundled asset file stays).
     expect(
       File('assets/images/gold_lamp.png').existsSync(),
       isTrue,

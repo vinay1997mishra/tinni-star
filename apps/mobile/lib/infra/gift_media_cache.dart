@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -6,11 +7,15 @@ import 'package:path_provider/path_provider.dart';
 import 'backend_api.dart';
 import 'backend_http.dart';
 
-/// Disk cache for gift tile images (Tinni, 2026-12-07): once a gift tile
-/// PNG is downloaded it lives on the phone disk, so the Gift Box shows it
-/// instantly with no server round-trip and no loading spinner. Only the
-/// tile PNG is cached; video and GLB stay network-based, and SVGA uses
-/// flutter_svga's own cache (see main.dart).
+/// Disk cache for gift + game media (Tinni, 2026-12-07): once a file is
+/// downloaded it lives on the phone disk permanently, so the Gift Box and
+/// the games show it instantly with no server round-trip and no loading
+/// spinner. Rule (Mr. Wrong, 2026-12-07): only the media the user sees
+/// (automatic show) or touches is downloaded — never everything at once;
+/// a downloaded file is never fetched again. Video and GLB stay
+/// network-based for gifts; game kiss videos play from the disk file
+/// once downloaded (see _KissVideo). SVGA uses flutter_svga's own cache
+/// (see main.dart) plus a permanent copy on touch.
 class GiftMediaCache {
   GiftMediaCache._();
   static final GiftMediaCache instance = GiftMediaCache._();
@@ -18,22 +23,86 @@ class GiftMediaCache {
   static HttpClient? _client;
   static HttpClient get _httpClient => _client ??= HttpClient();
 
-  Directory? _dir;
+  Directory? _giftDir;
+  Directory? _gameDir;
 
-  Future<Directory> _giftDir() async {
-    final cached = _dir;
+  Future<Directory> _dirFor(String name, Directory? cached) async {
     if (cached != null) return cached;
     final docs = await getApplicationDocumentsDirectory();
-    final dir = Directory('${docs.path}/gift_media');
+    final dir = Directory('${docs.path}/$name');
     if (!await dir.exists()) await dir.create(recursive: true);
-    _dir = dir;
     return dir;
+  }
+
+  Future<Directory> _giftMediaDir() async {
+    _giftDir ??= await _dirFor('gift_media', _giftDir);
+    return _giftDir!;
+  }
+
+  Future<Directory> _gameMediaDir() async {
+    _gameDir ??= await _dirFor('game_media', _gameDir);
+    return _gameDir!;
   }
 
   /// File name for an R2 key. Keys are unique, so the sanitized key is a
   /// unique file name; the extension is kept so image decoders see it.
   String fileNameForKey(String key) =>
       key.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+
+  /// File name for a direct URL (game media): FNV-1a hash of the URL plus
+  /// the original extension, so the decoder still sees the file type.
+  /// No new package needed — the hash is a few lines, deterministic per
+  /// URL, and unique across the small game-media set.
+  String fileNameForUrl(String url) {
+    var hash = 0xcbf29ce484222325;
+    for (final byte in utf8.encode(url)) {
+      hash ^= byte;
+      hash = (hash * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+    }
+    final uri = Uri.tryParse(url);
+    final path = uri?.path ?? url;
+    final dot = path.lastIndexOf('.');
+    final ext = dot >= 0 && path.length - dot <= 6
+        ? path.substring(dot)
+        : '';
+    return '${hash.toRadixString(16)}$ext';
+  }
+
+  /// A cached file is valid only when it exists and is not empty — a
+  /// zero-byte file means an interrupted download, so it is re-fetched.
+  Future<File?> _validFile(File file) async {
+    try {
+      if (await file.exists() && await file.length() > 0) return file;
+    } catch (_) {}
+    return null;
+  }
+
+  /// Download [url] into [file] (via a temp file, then rename, so a
+  /// killed download never leaves a corrupt file behind). Null on failure.
+  Future<File?> _download(
+    String url,
+    File file, {
+    Map<String, String>? headers,
+  }) async {
+    try {
+      final request = await _httpClient
+          .getUrl(Uri.parse(url))
+          .timeout(backendRequestTimeout);
+      headers?.forEach(request.headers.set);
+      final response = await request.close().timeout(backendRequestTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final bytes = await consolidateHttpClientResponseBytes(response);
+      if (bytes.isEmpty) return null;
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(file.path);
+      return file;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Cached file for [key], downloading it first if missing. Null when the
   /// key is empty or the download fails — the caller shows the emoji
@@ -42,49 +111,49 @@ class GiftMediaCache {
     final trimmed = key.trim();
     if (trimmed.isEmpty) return null;
     try {
-      final dir = await _giftDir();
+      final dir = await _giftMediaDir();
       final file = File('${dir.path}/${fileNameForKey(trimmed)}');
-      if (await file.exists()) return file;
-      final request = await _httpClient
-          .getUrl(Uri.parse(backend.fileUrl(trimmed)))
-          .timeout(backendRequestTimeout);
-      backend.fileHeaders.forEach(request.headers.set);
-      final response =
-          await request.close().timeout(backendRequestTimeout);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return null;
-      }
-      final bytes = await consolidateHttpClientResponseBytes(response);
-      if (bytes.isEmpty) return null;
-      await file.writeAsBytes(bytes, flush: true);
-      return file;
+      final cached = await _validFile(file);
+      if (cached != null) return cached;
+      return await _download(
+        backend.fileUrl(trimmed),
+        file,
+        headers: backend.fileHeaders,
+      );
     } catch (_) {
       return null;
     }
   }
 
-  /// Download only the tiles that are not cached yet. Fire-and-forget.
-  Future<void> prefetchMissing(BackendApi backend, Iterable<String> keys) async {
-    for (final key in keys) {
-      await fileFor(backend, key);
+  /// Cached file for a direct URL (game media: background, girl stills,
+  /// kiss videos), downloading it first if missing. The file lives in
+  /// the phone storage permanently — a later call returns it from disk
+  /// and never downloads again.
+  Future<File?> fileForUrl(String url, {Map<String, String>? headers}) async {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return null;
+    try {
+      final dir = await _gameMediaDir();
+      final file = File('${dir.path}/${fileNameForUrl(trimmed)}');
+      final cached = await _validFile(file);
+      if (cached != null) return cached;
+      return await _download(trimmed, file, headers: headers);
+    } catch (_) {
+      return null;
     }
   }
 
-  /// Delete cached files whose key is no longer in the catalog.
-  Future<void> pruneOrphans(Set<String> keepKeys) async {
+  /// The disk file for [url] when it was already downloaded, null
+  /// otherwise. Never downloads — use it to decide whether to play a
+  /// video from disk or stream it while the permanent copy downloads.
+  Future<File?> cachedFileForUrl(String url) async {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return null;
     try {
-      final dir = await _giftDir();
-      final keep = keepKeys.map(fileNameForKey).toSet();
-      await for (final entity in dir.list()) {
-        if (entity is File) {
-          final name = entity.path.split('/').last;
-          if (!keep.contains(name)) {
-            try {
-              await entity.delete();
-            } catch (_) {}
-          }
-        }
-      }
-    } catch (_) {}
+      final dir = await _gameMediaDir();
+      return await _validFile(File('${dir.path}/${fileNameForUrl(trimmed)}'));
+    } catch (_) {
+      return null;
+    }
   }
 }

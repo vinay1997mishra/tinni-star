@@ -4024,21 +4024,22 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
-  // Gift disk cache warm-up (Tinni, 2026-12-07): download the tile PNGs
-  // that are not cached yet and delete files for gifts that left the
-  // catalog. Runs in the background; a failure here never breaks the box.
-  Future<void> _warmGiftMediaCache(
-    List<Map<String, dynamic>> catalog,
-  ) async {
+  // Touch rule (Tinni, 2026-12-07): the gift the user touches is
+  // permanently downloaded to the phone storage — tile PNG + SVGA
+  // effect (if any). A file that is already on the disk is returned
+  // from there and never downloads again. Runs in the background; a
+  // failure here never breaks the Gift Box.
+  Future<void> _downloadTouchedGift(Map<String, dynamic> item) async {
     try {
-      final keys = <String>{
-        for (final gift in catalog)
-          if ((gift['asset_key']?.toString() ?? '').trim().isNotEmpty)
-            gift['asset_key'].toString().trim(),
-      };
       final backend = widget.state.backend;
-      await GiftMediaCache.instance.prefetchMissing(backend, keys);
-      await GiftMediaCache.instance.pruneOrphans(keys);
+      final assetKey = item['asset_key']?.toString().trim() ?? '';
+      if (assetKey.isNotEmpty) {
+        await GiftMediaCache.instance.fileFor(backend, assetKey);
+      }
+      final svgaKey = item['svga_key']?.toString().trim() ?? '';
+      if (svgaKey.isNotEmpty) {
+        await GiftMediaCache.instance.fileFor(backend, svgaKey);
+      }
     } catch (_) {}
   }
 
@@ -4060,11 +4061,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         catalog = <Map<String, dynamic>>[];
       }
     }
-    // Disk cache warm-up (Tinni, 2026-12-07): prefetch missing tile PNGs
-    // in the background and drop orphaned files, so the next open is
-    // instant. Skipped when the catalog is empty — an empty catalog on a
-    // network failure must not wipe the cached tiles.
-    if (catalog.isNotEmpty) unawaited(_warmGiftMediaCache(catalog));
     if (!mounted) return;
     List<Map<String, dynamic>> fetchedMembers;
     try {
@@ -4516,13 +4512,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                               return InkWell(
                                 key: Key('room-gift-card-' + id),
                                 borderRadius: BorderRadius.circular(8),
-                                onTap: () => setSheetState(() {
-                                  if (chosen) {
-                                    selectedGiftIds.remove(id);
-                                  } else {
-                                    selectedGiftIds.add(id);
+                                onTap: () {
+                                  // Touch rule (Tinni, 2026-12-07): the
+                                  // gift the user touches downloads
+                                  // permanently to the phone storage.
+                                  if (!chosen) {
+                                    unawaited(_downloadTouchedGift(item));
                                   }
-                                }),
+                                  setSheetState(() {
+                                    if (chosen) {
+                                      selectedGiftIds.remove(id);
+                                    } else {
+                                      selectedGiftIds.add(id);
+                                    }
+                                  });
+                                },
                                 child: AnimatedContainer(
                                   duration: const Duration(milliseconds: 130),
                                   padding: const EdgeInsets.all(2),

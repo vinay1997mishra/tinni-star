@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
 import '../app/app_state.dart';
+import '../infra/gift_media_cache.dart';
 import '../ui/tinni_style.dart';
 import '../vip/vip_visual_assets.dart';
+import '../widgets/disk_cached_image.dart';
 
 Future<void> showFruitParty(BuildContext context, AppState state) async {
   await NavGuard.showSheet<void>(
@@ -1309,12 +1311,12 @@ class _FruitPartyScreenState extends State<FruitPartyScreen> {
       message: 'Round ${result['round_id']}: ${_resultLabel(result)}',
       child: ClipRRect(
         borderRadius: BorderRadius.circular(5),
-        child: Image.network(
-          fruitPartyGirlStillUrl(girl),
+        child: DiskCachedImage(
+          url: fruitPartyGirlStillUrl(girl),
           width: 26,
           height: 20,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => Text(
+          fallback: Text(
             _resultLabel(result),
             style: const TextStyle(fontSize: 18),
           ),
@@ -1466,10 +1468,10 @@ class _GirlTile extends StatelessWidget {
                           stillUrl: fruitPartyGirlStillUrl(girl),
                           fit: BoxFit.contain,
                         )
-                      : Image.network(
-                          fruitPartyGirlStillUrl(girl),
+                      : DiskCachedImage(
+                          url: fruitPartyGirlStillUrl(girl),
                           fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => Center(
+                          fallback: Center(
                             child: Text(
                               fruit['emoji']?.toString() ?? '🎰',
                               style: const TextStyle(fontSize: 24),
@@ -1575,8 +1577,18 @@ class _KissVideoState extends State<_KissVideo> {
   }
 
   Future<void> _init() async {
-    final controller =
-        VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
+    // Game disk cache (Tinni, 2026-12-07): a kiss video downloaded once
+    // plays from the phone disk forever and never downloads again. The
+    // first play streams from the network while a permanent copy
+    // downloads in the background for the next win.
+    final cached =
+        await GiftMediaCache.instance.cachedFileForUrl(widget.videoUrl);
+    final controller = cached != null
+        ? VideoPlayerController.file(cached)
+        : VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
+    if (cached == null) {
+      unawaited(GiftMediaCache.instance.fileForUrl(widget.videoUrl));
+    }
     _controller = controller;
     try {
       await controller.setVolume(0);
@@ -1610,10 +1622,9 @@ class _KissVideoState extends State<_KissVideo> {
         ),
       );
     }
-    return Image.network(
-      widget.stillUrl,
+    return DiskCachedImage(
+      url: widget.stillUrl,
       fit: widget.fit,
-      errorBuilder: (_, _, _) => const SizedBox.shrink(),
     );
   }
 }
