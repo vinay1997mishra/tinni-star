@@ -77,7 +77,17 @@ class _TrendsScreenState extends State<TrendsScreen> {
           FilledButton(
             onPressed: () {
               final value = controller.text.trim();
-              if (value.isNotEmpty) Navigator.pop(dialogContext, value);
+              if (value.isNotEmpty) {
+                Navigator.pop(dialogContext, value);
+              } else {
+                // Tap feedback (2026-12-07): an empty trend used to make
+                // the button do nothing at all — tell the user instead.
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                    content: Text('Write something first'),
+                  ),
+                );
+              }
             },
             child: const Text('Post'),
           ),
