@@ -8,6 +8,7 @@ import '../infra/app_route_observer.dart';
 import '../infra/crash_reporter.dart';
 import '../infra/invite_referral_service.dart';
 import '../i18n/tinnistar_localization.dart';
+import '../screens/conversation_screen.dart';
 import '../screens/home_shell.dart';
 import '../screens/login_screen.dart';
 import '../ui/tinni_style.dart';
@@ -23,6 +24,8 @@ class TinniStarApp extends StatefulWidget {
 class _TinniStarAppState extends State<TinniStarApp> {
   final AppState state = AppState();
   final MessagePushService messagePush = MessagePushService();
+  final GlobalKey<NavigatorState> _navigatorKey =
+      GlobalKey<NavigatorState>();
   late final InviteReferralService inviteReferral;
 
   @override
@@ -35,11 +38,47 @@ class _TinniStarAppState extends State<TinniStarApp> {
     state.addListener(_syncMessagePush);
     inviteReferral = InviteReferralService(state);
     unawaited(inviteReferral.initialize());
+    // FCM 2026-12-07: wire the push channel so a notification tap can
+    // open the right screen once the user is signed in.
+    unawaited(messagePush.initialize());
     unawaited(state.initialize().whenComplete(_syncMessagePush));
   }
 
   void _syncMessagePush() {
     unawaited(messagePush.sync(state));
+    _maybeOpenNotification();
+  }
+
+  /// Opens the screen for a notification tap, once. Only direct-message
+  /// notifications open a screen here: the sender is resolved from the
+  /// inbox (DirectMessage.id = peer user id) with the raw sender id as
+  /// the fallback name. Calls are handled by MessagesScreen's incoming
+  /// call poller instead, so incoming_call / missed_call do nothing.
+  void _maybeOpenNotification() {
+    if (!state.isAuthenticated) return;
+    final open = messagePush.takePendingNotificationOpen();
+    if (open == null) return;
+    if (open['type'] != 'direct_message') return;
+    final senderId = open['tinnistar_sender_user_id']?.trim() ?? '';
+    if (senderId.isEmpty) return;
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null) return;
+    var senderName = senderId;
+    for (final item in state.messages) {
+      if (item.id == senderId) {
+        senderName = item.name;
+        break;
+      }
+    }
+    navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ConversationScreen(
+          state: state,
+          otherUserId: senderId,
+          otherName: senderName,
+        ),
+      ),
+    );
   }
 
   @override
@@ -54,6 +93,7 @@ class _TinniStarAppState extends State<TinniStarApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: AppIdentity.appName,
+      navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: buildTinniStyleTheme(),
       navigatorObservers: <NavigatorObserver>[AppRouteObserver()],

@@ -9,6 +9,65 @@ class MessagePushService {
 
   static const MethodChannel _channel = MethodChannel('tinnistar/push');
 
+  bool _channelHandlersSet = false;
+
+  /// Notification tap payload the app has not consumed yet. Only FCM
+  /// notifications produced by TinniStarMessagingService reach here
+  /// (type direct_message / incoming_call / missed_call).
+  Map<String, String>? _pendingOpen;
+
+  /// Latest unconsumed notification-open payload, or null. Consumed
+  /// exactly once by [takePendingNotificationOpen].
+  Map<String, String>? get pendingNotificationOpen => _pendingOpen;
+
+  /// Consumes and returns the pending notification-open payload (null
+  /// when no notification opened the app).
+  Map<String, String>? takePendingNotificationOpen() {
+    final open = _pendingOpen;
+    _pendingOpen = null;
+    return open;
+  }
+
+  /// Wires the push MethodChannel: registers the incoming
+  /// `onNotificationOpened` handler (warm start) and pulls any cold-start
+  /// `getInitialNotification` payload. Safe to call once at app start —
+  /// missing plugins / platform errors are swallowed so the app never
+  /// breaks when the native push channel is absent.
+  Future<void> initialize() async {
+    if (_channelHandlersSet) return;
+    _channelHandlersSet = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onNotificationOpened') {
+        final extras = _stringMap(call.arguments);
+        if (extras != null && extras['type'] != null && extras['type']!.isNotEmpty) {
+          _pendingOpen = extras;
+        }
+      }
+    });
+    try {
+      final initial = await _channel.invokeMethod<dynamic>('getInitialNotification');
+      final extras = _stringMap(initial);
+      if (extras != null && extras['type'] != null && extras['type']!.isNotEmpty) {
+        _pendingOpen = extras;
+      }
+    } on MissingPluginException {
+      // Native push channel absent — push is unavailable, app continues.
+    } on PlatformException {
+      // Native side could not read the launch intent — ignore.
+    }
+  }
+
+  /// Normalises a MethodChannel argument value to a String map, or null
+  /// when it is not a map. Keys and values are converted with toString().
+  Map<String, String>? _stringMap(dynamic value) {
+    if (value is Map) {
+      return value.map(
+        (key, val) => MapEntry(key.toString(), val?.toString() ?? ''),
+      );
+    }
+    return null;
+  }
+
   bool _syncing = false;
   String? _registeredUserId;
   String? _registeredToken;
