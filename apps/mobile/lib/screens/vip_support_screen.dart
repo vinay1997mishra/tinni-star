@@ -41,7 +41,16 @@ class _VipSupportScreenState extends State<VipSupportScreen> {
           FilledButton(onPressed: () {
             final s = subject.text.trim();
             final m = message.text.trim();
-            if (s.isEmpty || m.isEmpty) return;
+            if (s.isEmpty || m.isEmpty) {
+              // Tap feedback (2026-12-07): empty fields used to make the
+              // button do nothing at all — tell the user instead.
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Enter a subject and a message'),
+                ),
+              );
+              return;
+            }
             Navigator.pop(context, (s, m));
           }, child: const Text('Submit')),
         ],

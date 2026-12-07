@@ -121,7 +121,16 @@ class _FamilyWalletScreenState extends State<FamilyWalletScreen> {
           FilledButton(
             onPressed: () {
               final value = int.tryParse(controller.text.trim());
-              if (value == null || value <= 0) return;
+              if (value == null || value <= 0) {
+                // Tap feedback (2026-12-07): an invalid amount used to make
+                // the button do nothing at all — tell the user instead.
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enter an amount above 0'),
+                  ),
+                );
+                return;
+              }
               Navigator.pop(dialogContext, value);
             },
             child: const Text('Send'),

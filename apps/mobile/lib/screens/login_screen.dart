@@ -51,6 +51,13 @@ class _LoginScreenState extends State<LoginScreen> {
         savedName != 'Tinni Star User') {
       _nameController.text = savedName;
     }
+    // Pending Google sign-up: pre-fill the name Google gave us.
+    if (_nameController.text.trim().isEmpty) {
+      final googleName = state.pendingGoogleDisplayName?.trim() ?? '';
+      if (googleName.isNotEmpty) {
+        _nameController.text = googleName;
+      }
+    }
     final savedDob = DateTime.tryParse(state.dateOfBirth?.trim() ?? '');
     if (_dateOfBirth == null) {
       _dateOfBirth = savedDob ?? _defaultDateOfBirthFor21Plus();
@@ -252,18 +259,38 @@ class _LoginScreenState extends State<LoginScreen> {
     if (mounted) setState(() => _savingProfile = true);
     try {
       final country = _selectedCountry!;
-      final saved = await state.completeLoginProfile(
-        name: _nameController.text.trim(),
-        dateOfBirthValue: _dobApiValue,
-        countryCodeValue: country.countryCode,
-        countryNameValue: country.name,
-        flagEmojiValue: country.flagEmoji,
-        genderValue: _selectedGender,
-        languageValue: _selectedLanguage,
-        avatarBytes: _avatarBytes,
-        avatarExtension: _avatarExtension,
-        avatarContentType: _avatarContentType,
-      );
+      // Pending Google sign-up (server answered profile_required):
+      // finish the sign-up by posting the profile together with the
+      // Google token instead of saving to an account that does not
+      // exist yet. (Permanent Google login fix, 2026-12-07.)
+      final bool saved;
+      if (state.hasPendingGoogleSignup) {
+        saved = await state.completeGoogleSignup(
+          name: _nameController.text.trim(),
+          dateOfBirthValue: _dobApiValue,
+          countryCodeValue: country.countryCode,
+          countryNameValue: country.name,
+          flagEmojiValue: country.flagEmoji,
+          genderValue: _selectedGender,
+          languageValue: _selectedLanguage,
+          avatarBytes: _avatarBytes,
+          avatarExtension: _avatarExtension,
+          avatarContentType: _avatarContentType,
+        );
+      } else {
+        saved = await state.completeLoginProfile(
+          name: _nameController.text.trim(),
+          dateOfBirthValue: _dobApiValue,
+          countryCodeValue: country.countryCode,
+          countryNameValue: country.name,
+          flagEmojiValue: country.flagEmoji,
+          genderValue: _selectedGender,
+          languageValue: _selectedLanguage,
+          avatarBytes: _avatarBytes,
+          avatarExtension: _avatarExtension,
+          avatarContentType: _avatarContentType,
+        );
+      }
       if (!saved && mounted && state.authError != null) {
         _notice(state.authError!);
       }
@@ -409,7 +436,17 @@ class _LoginScreenState extends State<LoginScreen> {
           FilledButton(
             onPressed: () {
               final value = emailController.text.trim();
-              if (value.contains('@')) Navigator.pop(dialogContext, value);
+              if (value.contains('@')) {
+                Navigator.pop(dialogContext, value);
+              } else {
+                // Tap feedback (2026-12-07): an invalid email used to make
+                // the button do nothing at all — tell the user instead.
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enter a valid email address'),
+                  ),
+                );
+              }
             },
             child: const Text('Send OTP'),
           ),
@@ -455,6 +492,14 @@ class _LoginScreenState extends State<LoginScreen> {
               final value = otpController.text.trim();
               if (RegExp(r'^\d{6}$').hasMatch(value)) {
                 Navigator.pop(dialogContext, value);
+              } else {
+                // Tap feedback (2026-12-07): a short/wrong OTP used to make
+                // the button do nothing at all — tell the user instead.
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enter the 6-digit OTP'),
+                  ),
+                );
               }
             },
             child: const Text('Verify'),
@@ -518,6 +563,19 @@ class _LoginScreenState extends State<LoginScreen> {
               final value = passwordController.text;
               if (value.length >= 8 && value == confirmController.text) {
                 Navigator.pop(dialogContext, value);
+              } else {
+                // Tap feedback (2026-12-07): a short or mismatched password
+                // used to make the button do nothing at all — tell the
+                // user instead.
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      value.length < 8
+                          ? 'Password must be at least 8 characters'
+                          : 'Passwords do not match',
+                    ),
+                  ),
+                );
               }
             },
             child: const Text('Create'),
@@ -581,6 +639,21 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       if (_showProfileForm) ...[
                       const SizedBox(height: 22),
+                      // Pending Google sign-up: show which Google
+                      // account this profile will belong to, so the
+                      // user can spot a wrong account before saving.
+                      if (state.hasPendingGoogleSignup &&
+                          (state.pendingGoogleEmail?.trim().isNotEmpty ==
+                              true)) ...[
+                        Text(
+                          'Signing up with ${state.pendingGoogleEmail!.trim()}',
+                          style: const TextStyle(
+                            color: TinniPalette.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                       GestureDetector(
                         onTap: busy ? null : _pickAvatar,
                         child: Stack(

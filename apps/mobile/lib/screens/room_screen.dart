@@ -2468,6 +2468,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                             roomId: widget.room.id,
                                           );
                                       refresh(() {});
+                                    } else if (sheetContext.mounted) {
+                                      // Tap feedback (2026-12-07): a failed
+                                      // unblock used to do nothing at all.
+                                      ScaffoldMessenger.of(sheetContext)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Could not unblock this user',
+                                          ),
+                                        ),
+                                      );
                                     }
                                   },
                                   child: const Text('Unblock'),
@@ -3169,6 +3180,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           onSubmitted: (value) {
             if (RegExp(r'^\d{5}$').hasMatch(value.trim())) {
               Navigator.pop(dialogContext, value.trim());
+            } else {
+              // Tap feedback (2026-12-07): a short code used to make the
+              // submit do nothing at all — tell the user instead.
+              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                const SnackBar(
+                  content: Text('Enter the 5-digit room code'),
+                ),
+              );
             }
           },
         ),
@@ -3182,6 +3201,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               final value = controller.text.trim();
               if (RegExp(r'^\d{5}$').hasMatch(value)) {
                 Navigator.pop(dialogContext, value);
+              } else {
+                // Tap feedback (2026-12-07): a short code used to make the
+                // button do nothing at all — tell the user instead.
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enter the 5-digit room code'),
+                  ),
+                );
               }
             },
             child: const Text('Enter room'),
@@ -6963,7 +6990,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                             roomId: widget.room.id,
                                             targetUserId: userId,
                                           );
-                                      if (!ok) return;
+                                      if (!ok) {
+                                        // Tap feedback (2026-12-07): a failed
+                                        // unblock used to do nothing at all.
+                                        if (sheetContext.mounted) {
+                                          ScaffoldMessenger.of(sheetContext)
+                                              .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Could not unblock this user',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                        return;
+                                      }
                                       rows = await widget.state.backend
                                           .roomBlacklist(
                                             roomId: widget.room.id,

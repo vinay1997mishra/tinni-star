@@ -296,7 +296,18 @@ class _ConversationScreenState extends State<ConversationScreen> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           FilledButton(onPressed: () {
             final value = int.tryParse(amountController.text.trim());
-            if (value == null || value < 1 || value > widget.state.coins) return;
+            if (value == null || value < 1 || value > widget.state.coins) {
+              // Tap feedback (2026-12-07): an invalid amount used to make
+              // the button do nothing at all — tell the user instead.
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Enter an amount between 1 and ${widget.state.coins} coins',
+                  ),
+                ),
+              );
+              return;
+            }
             Navigator.pop(context, value);
           }, child: const Text('Send envelope')),
         ],
@@ -411,7 +422,18 @@ class _ConversationScreenState extends State<ConversationScreen> {
       );
       return;
     }
-    if (!widget.state.backendConnected || uploadingImage) return;
+    if (!widget.state.backendConnected || uploadingImage) {
+      // Tap feedback (2026-12-07): tapping the photo button while offline
+      // used to do nothing at all — tell the user instead.
+      if (!widget.state.backendConnected && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('You are offline. Check your connection and try again.'),
+          ),
+        );
+      }
+      return;
+    }
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       showDragHandle: true,

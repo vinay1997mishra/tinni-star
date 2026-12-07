@@ -654,11 +654,22 @@ class BackendApi {
     returnErrorBody: true,
   );
 
-  Future<Map<String, dynamic>?> startGoogleSession({required String idToken}) =>
+  // Permanent Google login fix (2026-12-07): a Google account with no
+  // Tinni Star account yet is answered by the server with
+  // profile_required (HTTP 428). The profile collected on the login
+  // screen is posted together with the token so the server can create
+  // the account and return a session in one call.
+  Future<Map<String, dynamic>?> startGoogleSession({
+    required String idToken,
+    Map<String, dynamic>? profile,
+  }) =>
       _json(
         'POST',
         '/api/session/google',
-        body: <String, dynamic>{'id_token': idToken},
+        body: <String, dynamic>{
+          'id_token': idToken,
+          if (profile != null) 'profile': profile,
+        },
         returnErrorBody: true,
       );
 
