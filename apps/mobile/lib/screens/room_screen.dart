@@ -4154,10 +4154,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   switch (selectedGiftCategory) {
                     case 'Lucky':
                       return category == 'lucky';
-                    case 'CP':
-                      return category == 'cp' || category.contains('couple');
-                    case 'Country':
-                      return category == 'country';
                     case 'Luxury':
                       return category == 'luxury';
                     case 'Backpack':
@@ -4259,8 +4255,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           for (final category in const [
                             'Normal',
                             'Lucky',
-                            'CP',
-                            'Country',
                             'Luxury',
                             'Backpack',
                           ])

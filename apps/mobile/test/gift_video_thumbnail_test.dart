@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('all seven gift categories are available in every mobile gift picker', () {
+  test('gift categories are available in every mobile gift picker', () {
     final festival = File('lib/screens/gifts_screen.dart').readAsStringSync();
     final room = File('lib/screens/room_screen.dart').readAsStringSync();
     final preview =
@@ -23,11 +23,12 @@ void main() {
     expect(preview, contains('fileFor('));
     expect(mediaCache, contains('backend.fileUrl('));
     expect(festival, contains('GiftMediaPreview('));
+    // CP + Country categories are gone (Tinni, 2026-12-07): the 384 old
+    // gifts were permanently removed, so the pickers only list the four
+    // remaining categories.
     for (final category in [
       'Normal',
       'Lucky',
-      'CP',
-      'Country',
       'Luxury',
       'Backpack',
     ]) {
