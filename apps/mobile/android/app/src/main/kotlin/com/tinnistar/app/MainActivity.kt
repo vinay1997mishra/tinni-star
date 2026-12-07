@@ -24,6 +24,8 @@ class MainActivity : FlutterActivity() {
     private val referralCodeKey = "pending_invite_code"
     private val referralQueriedKey = "install_referrer_queried"
     private var inviteReferralMethodChannel: MethodChannel? = null
+    private var pushMethodChannel: MethodChannel? = null
+    private var pendingNotificationExtras: Map<String, String>? = null
     private val voicePermissionRequest = 744
     private val notificationPermissionRequest = 745
     private var pendingPermissionResult: MethodChannel.Result? = null
@@ -32,6 +34,10 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TinniStarMessagingService.ensureChannel(this)
+        // Notification tap (cold start, FCM 2026-12-07): the launch intent
+        // carries the tinnistar_* extras; Dart picks them up via
+        // getInitialNotification on the push channel.
+        pendingNotificationExtras = notificationExtrasFromIntent(intent)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -87,26 +93,32 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        MethodChannel(
+        pushMethodChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             pushChannel
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "getToken" -> {
-                    FirebaseMessaging.getInstance().token
-                        .addOnCompleteListener { task ->
-                            if (task.isSuccessful) {
-                                result.success(task.result)
-                            } else {
-                                result.success(null)
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getToken" -> {
+                        FirebaseMessaging.getInstance().token
+                            .addOnCompleteListener { task ->
+                                if (task.isSuccessful) {
+                                    result.success(task.result)
+                                } else {
+                                    result.success(null)
+                                }
                             }
-                        }
+                    }
+                    "requestPermission" ->
+                        requestMessageNotificationPermission(result)
+                    "hasPermission" ->
+                        result.success(hasMessageNotificationPermission())
+                    "getInitialNotification" -> {
+                        result.success(pendingNotificationExtras)
+                        pendingNotificationExtras = null
+                    }
+                    else -> result.notImplemented()
                 }
-                "requestPermission" ->
-                    requestMessageNotificationPermission(result)
-                "hasPermission" ->
-                    result.success(hasMessageNotificationPermission())
-                else -> result.notImplemented()
             }
         }
 
@@ -121,6 +133,20 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    // Notification tap extras (TinniStarMessagingService.launchIntent):
+    // tinnistar_notification_type + per-type ids. Null when the intent
+    // did not come from a Tinni Star notification.
+    private fun notificationExtrasFromIntent(intent: Intent?): Map<String, String>? {
+        val type = intent?.getStringExtra("tinnistar_notification_type")?.trim().orEmpty()
+        if (type.isEmpty()) return null
+        val extras = mutableMapOf<String, String>()
+        extras["type"] = type
+        intent?.getStringExtra("tinnistar_sender_user_id")?.let { extras["tinnistar_sender_user_id"] = it }
+        intent?.getStringExtra("tinnistar_caller_user_id")?.let { extras["tinnistar_caller_user_id"] = it }
+        intent?.getStringExtra("tinnistar_call_id")?.let { extras["tinnistar_call_id"] = it }
+        return extras
     }
 
     private fun validInviteCode(value: String?): String? {
@@ -215,9 +241,15 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val code = inviteCodeFromUri(intent.data) ?: return
-        saveInviteCode(code)
-        inviteReferralMethodChannel?.invokeMethod("inviteCode", code)
+        inviteCodeFromUri(intent.data)?.let { code ->
+            saveInviteCode(code)
+            inviteReferralMethodChannel?.invokeMethod("inviteCode", code)
+        }
+        // Notification tap (warm start, FCM 2026-12-07): forward the
+        // extras to Dart so it opens the right screen.
+        notificationExtrasFromIntent(intent)?.let { extras ->
+            pushMethodChannel?.invokeMethod("onNotificationOpened", extras)
+        }
     }
 
     // Voice permissions only (Android 12+ Bluetooth lives here).
@@ -334,6 +366,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         inviteReferralMethodChannel?.setMethodCallHandler(null)
         inviteReferralMethodChannel = null
+        pushMethodChannel?.setMethodCallHandler(null)
+        pushMethodChannel = null
         pendingPermissionResult = null
         pendingNotificationPermissionResult = null
         super.onDestroy()
