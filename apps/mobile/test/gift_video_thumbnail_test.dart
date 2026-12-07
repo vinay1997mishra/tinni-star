@@ -13,8 +13,15 @@ void main() {
     expect(pubspec, contains('video_player:'));
     expect(festival, contains("gift['video_key']"));
     expect(festival, contains("gift['asset_key']"));
-    expect(preview, contains('Image.network('));
-    expect(preview, contains('backend.fileUrl(assetKey)'));
+    // Disk cache (Tinni, 2026-12-07): tiles render from the phone disk
+    // (Image.file via GiftMediaCache) instead of Image.network — the first
+    // download still comes from the backend file URL, in gift_media_cache.
+    final mediaCache =
+        File('lib/infra/gift_media_cache.dart').readAsStringSync();
+    expect(preview, contains('Image.file('));
+    expect(preview, contains('GiftMediaCache'));
+    expect(preview, contains('fileFor('));
+    expect(mediaCache, contains('backend.fileUrl('));
     expect(festival, contains('GiftMediaPreview('));
     for (final category in [
       'Normal',
@@ -43,7 +50,7 @@ void main() {
       preview.indexOf('final assetKey = widget.assetKey.trim();'),
       lessThan(preview.indexOf('if (_videoReady')),
     );
-    expect(preview, contains('Image.network('));
+    expect(preview, contains('Image.file('));
     expect(preview, contains('setLooping(false)'));
     expect(preview, contains('setVolume(0)'));
     expect(preview, contains('controller.play()'));
