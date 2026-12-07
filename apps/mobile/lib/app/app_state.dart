@@ -159,6 +159,23 @@ class AppState extends ChangeNotifier {
   String? authError;
   String? _googleWebClientId;
 
+  // Pending Google sign-up (permanent Google login fix, 2026-12-07):
+  // when the server answers /api/session/google with profile_required
+  // (HTTP 428), the Google account has no Tinni Star account yet. The
+  // Google ID token is kept here so the profile form can finish the
+  // sign-up by posting the profile together with the token. Until then
+  // the login must NOT fail with a generic error — the profile form is
+  // the designed path, not a failure.
+  String? _pendingGoogleIdToken;
+  String? _pendingGoogleEmail;
+  String? _pendingGoogleDisplayName;
+  String? _pendingGooglePhotoUrl;
+  bool get hasPendingGoogleSignup =>
+      _pendingGoogleIdToken != null && _pendingGoogleIdToken!.isNotEmpty;
+  String? get pendingGoogleEmail => _pendingGoogleEmail;
+  String? get pendingGoogleDisplayName => _pendingGoogleDisplayName;
+  String? get pendingGooglePhotoUrl => _pendingGooglePhotoUrl;
+
   int coins = 0;
   int diamonds = 120;
 
@@ -633,7 +650,35 @@ class AppState extends ChangeNotifier {
     }
 
     final session = await backend.startGoogleSession(idToken: idToken);
-    final backendError = session?['error']?.toString().trim() ?? '';
+    // No response at all (offline / timeout): say so plainly instead of
+    // the misleading generic failure below.
+    if (session == null) {
+      authError =
+          'Could not reach the login server. Check your connection and try again.';
+      if (notify) notifyListeners();
+      return false;
+    }
+    // New Google account (or a Google account not linked to any Tinni
+    // Star ID yet): the server answers profile_required (HTTP 428) and
+    // needs a profile before it can create the account. Keep the Google
+    // token and show the profile setup form — this is the designed
+    // sign-up path, not a login failure. (Permanent fix, 2026-12-07:
+    // previously this fell through to _applySession with no token and
+    // failed with the generic 'Login could not be completed.')
+    if (session['profile_required'] == true) {
+      _pendingGoogleIdToken = idToken;
+      final googleInfo = session['google'];
+      if (googleInfo is Map) {
+        _pendingGoogleEmail = googleInfo['email']?.toString();
+        _pendingGoogleDisplayName = googleInfo['display_name']?.toString();
+        _pendingGooglePhotoUrl = googleInfo['photo_url']?.toString();
+      }
+      needsProfileSetup = true;
+      authError = null;
+      if (notify) notifyListeners();
+      return true;
+    }
+    final backendError = session['error']?.toString().trim() ?? '';
     if (backendError.isNotEmpty) {
       debugPrint('Tinni Star Google session rejected: $backendError');
       authError = switch (backendError) {
@@ -688,6 +733,12 @@ class AppState extends ChangeNotifier {
     authProvider = provider;
     backendConnected = true;
     isAuthenticated = true;
+    // A Google sign-up that went through the profile form is finished:
+    // the pending token is consumed and must not linger.
+    _pendingGoogleIdToken = null;
+    _pendingGoogleEmail = null;
+    _pendingGoogleDisplayName = null;
+    _pendingGooglePhotoUrl = null;
 
     userId = user['id']?.toString() ?? userId;
     final incomingPublicId = user['public_id']?.toString().trim() ?? '';
@@ -1406,6 +1457,109 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// Finish a Google sign-up that the server answered with
+  /// profile_required (HTTP 428). The Google ID token was kept by
+  /// [_completeGoogleSignIn]; the profile collected on the login screen
+  /// is posted together with it so the server can create the account
+  /// and return a session. (Permanent Google login fix, 2026-12-07.)
+  Future<bool> completeGoogleSignup({
+    required String name,
+    required String dateOfBirthValue,
+    String? countryCodeValue,
+    String? countryNameValue,
+    String? flagEmojiValue,
+    String? genderValue,
+    String? bioValue,
+    String? languageValue,
+    Uint8List? avatarBytes,
+    String avatarExtension = 'jpg',
+    String avatarContentType = 'image/jpeg',
+  }) async {
+    final idToken = _pendingGoogleIdToken;
+    if (idToken == null || idToken.isEmpty) return false;
+    if (signingIn) return false;
+    signingIn = true;
+    authError = null;
+    notifyListeners();
+    try {
+      final cleanName = name.trim();
+      if (cleanName.isEmpty) {
+        authError = 'Enter your name.';
+        return false;
+      }
+      final dob = DateTime.tryParse(dateOfBirthValue.trim());
+      final age = dob == null ? 0 : tinniStarAgeFromDateOfBirth(dob);
+      if (age < 1 || age > 120) {
+        authError = 'Enter a valid date of birth.';
+        return false;
+      }
+      final requestedLanguage =
+          (languageValue ?? languagePreference.value).trim();
+      final profile = <String, dynamic>{
+        'display_name': cleanName,
+        'age': age,
+        'signature': (bioValue ?? bio).trim(),
+        'country_code': (countryCodeValue ?? countryCode).trim().toUpperCase(),
+        'country_name': (countryNameValue ?? countryName).trim(),
+        'flag_emoji': (flagEmojiValue ?? flagEmoji).trim(),
+        'gender': (genderValue ?? gender).trim().toLowerCase(),
+        'language': tinniStarIsSupportedLanguage(requestedLanguage)
+            ? requestedLanguage
+            : 'English',
+      };
+      final session = await backend.startGoogleSession(
+        idToken: idToken,
+        profile: profile,
+      );
+      if (session == null) {
+        authError =
+            'Could not reach the login server. Check your connection and try again.';
+        return false;
+      }
+      if (session['ok'] != true) {
+        final code = session['error']?.toString() ?? '';
+        authError = code.isEmpty
+            ? 'Google sign-up could not be completed. Please try again.'
+            : code.replaceAll('_', ' ');
+        return false;
+      }
+      final applied = await _applySession(session, provider: 'google');
+      if (!applied) return false;
+      // Profile is saved; upload the avatar the same way a normal
+      // profile save does (private bucket + /api/users/avatar).
+      if (avatarBytes != null && avatarBytes.isNotEmpty) {
+        final ext = avatarExtension.toLowerCase() == 'jpeg'
+            ? 'jpg'
+            : avatarExtension.toLowerCase();
+        final key = await backend.uploadUserFile(
+          key: 'users/$userId/dp/${DateTime.now().microsecondsSinceEpoch}.$ext',
+          bytes: avatarBytes,
+          contentType: avatarContentType,
+        );
+        if (key != null &&
+            await backend.setUserAvatar(userId: userId, avatarKey: key)) {
+          avatarKey = key;
+        }
+      }
+      if (tinniStarIsSupportedLanguage(requestedLanguage)) {
+        setLanguagePreference(requestedLanguage);
+        await (await SharedPreferences.getInstance())
+            .setString('dvx.language', requestedLanguage);
+      }
+      authError = null;
+      needsProfileSetup = false;
+      await _persistSession();
+      notifyListeners();
+      return true;
+    } catch (_) {
+      authError = 'Google sign-up could not be completed. Please try again.';
+      return false;
+    } finally {
+      signingIn = false;
+      notifyListeners();
+    }
+  }
+
   Future<bool> completeLoginProfile({
     required String name,
     required String dateOfBirthValue,
@@ -1808,4 +1962,17 @@ class AppState extends ChangeNotifier {
     diamonds = value;
     notifyListeners();
   }
+}
+
+/// Whole years between a date of birth and today. (Permanent Google
+/// login fix, 2026-12-07: the server creates a Google account from an
+/// integer `age`, while the profile form collects a date of birth.)
+int tinniStarAgeFromDateOfBirth(DateTime dateOfBirth) {
+  final now = DateTime.now();
+  var age = now.year - dateOfBirth.year;
+  if (now.month < dateOfBirth.month ||
+      (now.month == dateOfBirth.month && now.day < dateOfBirth.day)) {
+    age--;
+  }
+  return age;
 }
