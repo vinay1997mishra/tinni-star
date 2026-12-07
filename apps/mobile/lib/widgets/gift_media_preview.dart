@@ -14,7 +14,6 @@ class GiftMediaPreview extends StatefulWidget {
     required this.backend,
     required this.videoKey,
     required this.assetKey,
-    required this.emoji,
     this.glbKey = '',
     this.localAsset = '',
     this.fit = BoxFit.cover,
@@ -24,9 +23,8 @@ class GiftMediaPreview extends StatefulWidget {
   final String videoKey;
   final String assetKey;
   final String glbKey;
-  final String emoji;
   // Bundled image (e.g. the gold lamp): renders even with no network, so
-  // a gift never falls back to a flat emoji when its catalog call fails.
+  // a gift never shows a blank tile when its catalog call fails.
   final String localAsset;
   final BoxFit fit;
 
@@ -117,7 +115,7 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
   @override
   Widget build(BuildContext context) {
     // Bundled image wins: it renders with no network at all, so the gift
-    // never shows a flat emoji when the catalog call fails (Vinay,
+    // never shows a blank tile when the catalog call fails (Vinay,
     // 2026-11-23: paint ek dum hata de — the Magic Lamp is always gold).
     final localAsset = widget.localAsset.trim();
     if (localAsset.isNotEmpty) {
@@ -128,17 +126,17 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
     if (assetKey.isNotEmpty) {
       // Disk-cached tile (Tinni, 2026-12-07): Image.file when the PNG is
       // already on the phone disk, so the tile shows instantly. While it
-      // downloads (or if the download failed) the emoji shows — never a
+      // downloads (or if the download failed) a blank box shows — never a
       // spinner, so the box never looks like a web page.
       final cachedFile = _cachedImageFile;
       if (cachedFile != null) {
         return Image.file(
           cachedFile,
           fit: widget.fit,
-          errorBuilder: (_, __, ___) => _emojiFallback(),
+          errorBuilder: (_, __, ___) => _blankFallback(),
         );
       }
-      return _emojiFallback();
+      return _blankFallback();
     }
 
     final controller = _controller;
@@ -174,15 +172,10 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
       );
     }
 
-    return _emojiFallback();
+    return _blankFallback();
   }
 
-  Widget _emojiFallback() => Container(
-        alignment: Alignment.center,
-        color: const Color(0xFF21183F),
-        child: Text(
-          widget.emoji.isEmpty ? '🎁' : widget.emoji,
-          style: const TextStyle(fontSize: 30),
-        ),
-      );
+  // No emoji anywhere in gift display (Vinay, 2026-12-07: emoji mat
+  // laga) — a gift without art shows a blank box, never an emoji.
+  Widget _blankFallback() => const SizedBox.shrink();
 }

@@ -373,8 +373,6 @@ class _GiftsScreenState extends State<GiftsScreen> {
                                         localAsset: gift['local_asset']
                                                 ?.toString() ??
                                             '',
-                                        emoji:
-                                            gift['emoji']?.toString() ?? '🎁',
                                       ),
                                     ),
                                   ),
