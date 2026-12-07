@@ -860,7 +860,25 @@ class _RoleWalletDetailScreenState
           FilledButton(
             onPressed: () {
               final value = first.text;
-              if (confirm && value != second.text) return;
+              if (value.isEmpty) {
+                // Tap feedback (2026-12-07): an empty or mismatched
+                // credential used to make the button do nothing at all —
+                // tell the user instead.
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enter a credential'),
+                  ),
+                );
+                return;
+              }
+              if (confirm && value != second.text) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                    content: Text('Credentials do not match'),
+                  ),
+                );
+                return;
+              }
               Navigator.pop(dialogContext, value);
             },
             child: const Text('Continue'),
