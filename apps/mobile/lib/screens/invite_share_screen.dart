@@ -358,7 +358,7 @@ class _InviteShareScreenState extends State<InviteShareScreen> {
 
   Widget _goldButton({
     required String label,
-    required VoidCallback onPressed,
+    required VoidCallback? onPressed,
     IconData? icon,
   }) =>
       FilledButton.icon(
@@ -703,7 +703,10 @@ class _InviteShareScreenState extends State<InviteShareScreen> {
                           _goldButton(
                             label: joining ? 'Joining...' : 'Join',
                             icon: Icons.login_rounded,
-                            onPressed: joining ? () {} : _join,
+                            // Tap fix (2026-12-07): `() {}` used to keep the
+                            // button looking enabled while joining, but the
+                            // tap did nothing — null disables it properly.
+                            onPressed: joining ? null : _join,
                           ),
                         ],
                       ],
