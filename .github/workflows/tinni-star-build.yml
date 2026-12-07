@@ -10,7 +10,7 @@ on:
       api_origin:
         description: "Tinni Star Worker public origin"
         required: false
-        default: "https://tinni-star-api.mishrajii7991.workers.dev"
+        default: "https://tinni-star-api.tinnistarchat.workers.dev"
         type: string
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[apk]')
     runs-on: ubuntu-latest
     env:
-      TINNI_API_ORIGIN: ${{ inputs.api_origin || 'https://tinni-star-api.mishrajii7991.workers.dev' }}
+      TINNI_API_ORIGIN: ${{ inputs.api_origin || 'https://tinni-star-api.tinnistarchat.workers.dev' }}
       ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
