@@ -10,6 +10,7 @@ import '../background/room_permission_bridge.dart';
 import '../infra/backend_api.dart';
 import '../infra/agora_rtc.dart';
 import '../infra/local_message_cache.dart';
+import '../widgets/gift_media_preview.dart';
 import '../ui/tinni_style.dart';
 import '../h5/h5_page.dart';
 import 'ludo_screen.dart';
@@ -595,9 +596,16 @@ class _SharedGameRoomScreenState extends State<SharedGameRoomScreen> {
             itemBuilder: (context, index) {
               final item = gifts[index];
               return ListTile(
-                leading: Text(
-                  item['emoji']?.toString() ?? '🎁',
-                  style: const TextStyle(fontSize: 28),
+                leading: SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: GiftMediaPreview(
+                    backend: widget.state.backend,
+                    videoKey: item['video_key']?.toString() ?? '',
+                    assetKey: item['asset_key']?.toString() ?? '',
+                    glbKey: item['glb_key']?.toString() ?? '',
+                    fit: BoxFit.contain,
+                  ),
                 ),
                 title: Text(item['name']?.toString() ?? 'Gift'),
                 subtitle: Text(

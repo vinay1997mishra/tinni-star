@@ -151,8 +151,9 @@ void main() {
   test('glass gift send shows the 3D image flying, not the emoji', () {
     // Glass gifts (Vinay, 2026-11-22): when a gift is sent, the thing
     // that flies to the receiver's seat IS the 3D glass image
-    // (asset_key), not the emoji. The emoji is only the fallback for
-    // gifts without an image.
+    // (asset_key), not the emoji. No emoji is shown at all (Vinay,
+    // 2026-12-07: emoji mat laga) — a gift without an image shows a
+    // blank box.
     final room = File('lib/screens/room_screen.dart').readAsStringSync();
     final start = room.indexOf('Widget _buildSeatGiftImpactEffect');
     final end = room.indexOf('Color get _seatThemeAccent', start);
@@ -163,8 +164,9 @@ void main() {
     expect(effect, contains('GiftMediaPreview('));
     expect(effect, contains('assetKey: assetKey'));
     expect(effect, contains('fit: BoxFit.contain'));
-    // The emoji fallback is still there for image-less gifts.
-    expect(effect, contains("gift['emoji']"));
+    // No emoji fallback any more (Vinay, 2026-12-07: emoji mat laga) —
+    // a gift without an image shows a blank box, never an emoji.
+    expect(effect, isNot(contains("gift['emoji']")));
 
     // The DM gift picker shows the same 3D image, not just the emoji.
     final dm = File('lib/screens/conversation_screen.dart').readAsStringSync();

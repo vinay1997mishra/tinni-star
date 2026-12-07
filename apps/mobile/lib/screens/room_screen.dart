@@ -1323,7 +1323,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final gift = <String, dynamic>{
         'id': event['gift_id']?.toString() ?? '',
         'name': event['gift_name']?.toString() ?? 'Gift',
-        'emoji': event['emoji']?.toString() ?? '🎁',
         'coin_cost': event['coin_cost'] ?? 0,
         'video_key': event['video_key']?.toString() ?? '',
         'glb_key': event['glb_key']?.toString() ?? '',
@@ -3392,7 +3391,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       'name': giftCount > 1
           ? '${verifiedEvent['gift_name']?.toString() ?? 'Gift'} x$giftCount'
           : (verifiedEvent['gift_name']?.toString() ?? 'Gift'),
-      'emoji': verifiedEvent['emoji']?.toString() ?? '🎁',
       'coin_cost': verifiedEvent['coin_cost'] ?? 0,
       'count': giftCount,
       'video_key': verifiedEvent['video_key']?.toString() ?? '',
@@ -4495,7 +4493,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                               final id = giftSelectionKey(item);
                               final chosen = selectedGiftIds.contains(id);
                               final name = item['name']?.toString() ?? 'Gift';
-                              final emoji = item['emoji']?.toString() ?? '🎁';
                               final assetKey =
                                   item['asset_key']?.toString().trim() ?? '';
                               final videoKey =
@@ -4561,7 +4558,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                                       videoKey: videoKey,
                                                       assetKey: assetKey,
                                                       glbKey: glbKey,
-                                                      emoji: emoji,
                                                       fit: BoxFit.contain,
                                                     ),
                                                   ),
@@ -5589,7 +5585,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                                                 visual['glb_key']
                                                                     ?.toString() ??
                                                                 '',
-                                                            emoji: '✨',
                                                           ),
                                                         ),
                                                       ),
@@ -9436,10 +9431,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   Widget _buildSeatGiftImpactEffect(double seatDiameter) {
     final gift = activeGiftEffect;
     if (gift == null) return const SizedBox.shrink();
-    final emoji = gift['emoji']?.toString() ?? '🎁';
     // Glass gifts (Vinay, 2026-11-22): when the gift has an R2 image
     // (asset_key), the flying gift IS that 3D glass image, not the emoji.
-    // The emoji stays only as the fallback for gifts without an image.
+    // No emoji is shown for gifts without an image (Vinay, 2026-12-07:
+    // emoji mat laga).
     final assetKey = gift['asset_key']?.toString().trim() ?? '';
     final videoKey = gift['video_key']?.toString().trim() ?? '';
     final glbKey = gift['glb_key']?.toString().trim() ?? '';
@@ -9543,14 +9538,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                             videoKey: videoKey,
                             assetKey: assetKey,
                             glbKey: glbKey,
-                            emoji: emoji,
                             fit: BoxFit.contain,
                           ),
                         )
-                      : Text(
-                          emoji,
-                          style: TextStyle(fontSize: seatDiameter * .56),
-                        ),
+                      : const SizedBox.shrink(),
                 ),
               ),
             ),
@@ -11941,7 +11932,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   'sender_name': widget.state.displayName,
                   'gift_id': giftId,
                   'gift_name': displayGiftName,
-                  'emoji': gift['emoji']?.toString() ?? '🎁',
                   'coin_cost': sentTotal,
                   'count': sentCount,
                   'video_key': (gift['video_key'] ?? gift['videoKey'] ?? '')
@@ -12048,9 +12038,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             // headline — it replaces the plain "sent" snackbar.
             luckyWinCoins > 0
                 ? '🎉 Lucky win! You won $luckyWinCoins coins (${luckyMultiplier}×)!'
-                : (gift['emoji']?.toString() ?? '🎁') +
-                      ' ' +
-                      displayGiftName +
+                : displayGiftName +
                       ' sent • ' +
                       sentTotal.toString() +
                       ' coins',
@@ -14372,10 +14360,25 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Text(
-                                  _giftComboGifts!.first['emoji']?.toString() ??
-                                      '🎁',
-                                  style: const TextStyle(fontSize: 24),
+                                SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: GiftMediaPreview(
+                                    backend: widget.state.backend,
+                                    videoKey:
+                                        _giftComboGifts!.first['video_key']
+                                                ?.toString() ??
+                                            '',
+                                    assetKey:
+                                        _giftComboGifts!.first['asset_key']
+                                                ?.toString() ??
+                                            '',
+                                    glbKey:
+                                        _giftComboGifts!.first['glb_key']
+                                                ?.toString() ??
+                                            '',
+                                    fit: BoxFit.contain,
+                                  ),
                                 ),
                                 const Text(
                                   'Combo',
@@ -14498,10 +14501,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                       color: TinniPalette.brightGold,
                                     ),
                                   ),
-                                  child: Text(
-                                    activeGiftEffect?['emoji']?.toString() ??
-                                        '🎁',
-                                    style: const TextStyle(fontSize: 15),
+                                  child: GiftMediaPreview(
+                                    backend: widget.state.backend,
+                                    videoKey:
+                                        activeGiftEffect?['video_key']
+                                                ?.toString() ??
+                                            '',
+                                    assetKey:
+                                        activeGiftEffect?['asset_key']
+                                                ?.toString() ??
+                                            '',
+                                    glbKey:
+                                        activeGiftEffect?['glb_key']
+                                                ?.toString() ??
+                                            '',
+                                    fit: BoxFit.contain,
                                   ),
                                 ),
                               ),

@@ -807,7 +807,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                       Flexible(
                                         child: Text(
                                           item['text']?.toString() ??
-                                              '🎁 Gift',
+                                              'Gift',
                                           style: const TextStyle(
                                             color: Colors.white,
                                             fontWeight: FontWeight.w700,
@@ -1160,8 +1160,8 @@ class _DmGiftPickerState extends State<_DmGiftPicker> {
                                 children: [
                                   // Glass gifts (Vinay, 2026-11-22): show
                                   // the 3D glass image when the gift has
-                                  // one (asset_key); the emoji is only the
-                                  // fallback for gifts without an image.
+                                  // one (asset_key); no emoji is shown for
+                                  // gifts without an image.
                                   SizedBox(
                                     width: 44,
                                     height: 44,
@@ -1175,8 +1175,6 @@ class _DmGiftPickerState extends State<_DmGiftPicker> {
                                           '',
                                       glbKey:
                                           gift['glb_key']?.toString() ?? '',
-                                      emoji:
-                                          gift['emoji']?.toString() ?? '🎁',
                                       fit: BoxFit.contain,
                                     ),
                                   ),
