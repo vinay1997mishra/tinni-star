@@ -87,7 +87,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('second'), findsOneWidget);
-    await tester.pageBack();
+    Navigator.of(context).pop();
     await tester.pumpAndSettle();
     expect(find.text('home'), findsOneWidget);
     NavGuard.push<void>(
