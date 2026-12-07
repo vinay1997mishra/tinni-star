@@ -24,6 +24,7 @@ import '../h5/h5_page.dart';
 import '../background/room_foreground_service.dart';
 import '../background/room_permission_bridge.dart';
 import '../infra/backend_api.dart';
+import '../infra/gift_media_cache.dart';
 import '../infra/live_socket.dart';
 import '../infra/agora_rtc.dart';
 import '../infra/local_message_cache.dart';
@@ -4023,6 +4024,25 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  // Touch rule (Tinni, 2026-12-07): the gift the user touches is
+  // permanently downloaded to the phone storage — tile PNG + SVGA
+  // effect (if any). A file that is already on the disk is returned
+  // from there and never downloads again. Runs in the background; a
+  // failure here never breaks the Gift Box.
+  Future<void> _downloadTouchedGift(Map<String, dynamic> item) async {
+    try {
+      final backend = widget.state.backend;
+      final assetKey = item['asset_key']?.toString().trim() ?? '';
+      if (assetKey.isNotEmpty) {
+        await GiftMediaCache.instance.fileFor(backend, assetKey);
+      }
+      final svgaKey = item['svga_key']?.toString().trim() ?? '';
+      if (svgaKey.isNotEmpty) {
+        await GiftMediaCache.instance.fileFor(backend, svgaKey);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _sendGiftToSeatUserImpl(String receiverId) async {
     // Separate calls (no combined gifts API any more): refreshWallet
     // for the authoritative server balance + giftCatalog for the
@@ -4130,10 +4150,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   switch (selectedGiftCategory) {
                     case 'Lucky':
                       return category == 'lucky';
-                    case 'CP':
-                      return category == 'cp' || category.contains('couple');
-                    case 'Country':
-                      return category == 'country';
                     case 'Luxury':
                       return category == 'luxury';
                     case 'Backpack':
@@ -4235,8 +4251,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           for (final category in const [
                             'Normal',
                             'Lucky',
-                            'CP',
-                            'Country',
                             'Luxury',
                             'Backpack',
                           ])
@@ -4498,13 +4512,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                               return InkWell(
                                 key: Key('room-gift-card-' + id),
                                 borderRadius: BorderRadius.circular(8),
-                                onTap: () => setSheetState(() {
-                                  if (chosen) {
-                                    selectedGiftIds.remove(id);
-                                  } else {
-                                    selectedGiftIds.add(id);
+                                onTap: () {
+                                  // Touch rule (Tinni, 2026-12-07): the
+                                  // gift the user touches downloads
+                                  // permanently to the phone storage.
+                                  if (!chosen) {
+                                    unawaited(_downloadTouchedGift(item));
                                   }
-                                }),
+                                  setSheetState(() {
+                                    if (chosen) {
+                                      selectedGiftIds.remove(id);
+                                    } else {
+                                      selectedGiftIds.add(id);
+                                    }
+                                  });
+                                },
                                 child: AnimatedContainer(
                                   duration: const Duration(milliseconds: 130),
                                   padding: const EdgeInsets.all(2),

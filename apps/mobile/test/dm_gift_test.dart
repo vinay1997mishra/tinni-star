@@ -47,15 +47,16 @@ void main() {
     expect(conversation, contains('refreshWallet()'));
   });
 
-  test('DM gift picker has the same 6 categories as the room gift panel', () {
+  test('DM gift picker has the same 4 categories as the room gift panel', () {
     final conversation =
         File('lib/screens/conversation_screen.dart').readAsStringSync();
-    for (final category in ['Normal', 'Lucky', 'CP', 'Country', 'Luxury', 'Backpack']) {
+    // CP + Country are gone (Tinni, 2026-12-07): the 384 old gifts were
+    // permanently removed, so the pickers only list the four remaining
+    // categories.
+    for (final category in ['Normal', 'Lucky', 'Luxury', 'Backpack']) {
       expect(conversation, contains("'$category'"));
     }
     expect(conversation, contains("category == 'lucky'"));
-    expect(conversation, contains("category == 'cp'"));
-    expect(conversation, contains("category == 'country'"));
     expect(conversation, contains("category == 'luxury'"));
     expect(conversation, contains("category == 'backpack'"));
   });

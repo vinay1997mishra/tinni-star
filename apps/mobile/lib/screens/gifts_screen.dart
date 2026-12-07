@@ -26,8 +26,6 @@ class _GiftsScreenState extends State<GiftsScreen> {
     'Normal',
     'Gift Box',
     'Lucky',
-    'CP',
-    'Country',
     'Luxury',
     'Backpack',
     'Exclusive',
@@ -77,7 +75,6 @@ class _GiftsScreenState extends State<GiftsScreen> {
     final explicit = gift['category']?.toString().toLowerCase().trim() ?? '';
     if (explicit.isNotEmpty) return explicit;
     final id = gift['id']?.toString().toLowerCase() ?? '';
-    if (id.startsWith('cp-')) return 'cp';
     if (id.startsWith('vs-') || id.startsWith('enemy-')) return 'vs';
     if (id.startsWith('backpack-') || id.startsWith('bag-')) return 'backpack';
     if (id.startsWith('exclusive-')) return 'exclusive';

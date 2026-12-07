@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/hidden_url.dart';
 import 'backend_http.dart';
@@ -43,155 +44,6 @@ class BackendApi {
   /// the network never open one.
   static HttpClient? _sharedClient;
   static HttpClient get _client => _sharedClient ??= HttpClient();
-
-  static const List<Map<String, Object>> _featuredRoomGifts =
-      <Map<String, Object>>[
-        <String, Object>{
-          'id': 'marigold-garland',
-          'name': 'Marigold Garland',
-          'emoji': '🌼',
-          'coin_cost': 1250,
-          'vip_level': 0,
-          'category': 'normal',
-        },
-        <String, Object>{
-          'id': 'matar-paneer',
-          'name': 'Matar Paneer',
-          'emoji': '🍲',
-          'coin_cost': 1875,
-          'vip_level': 0,
-          'category': 'backpack',
-        },
-        <String, Object>{
-          'id': 'royal-lantern',
-          'name': 'Royal Lantern',
-          'emoji': '🏮',
-          'coin_cost': 3125,
-          'vip_level': 0,
-          'category': 'country',
-        },
-        <String, Object>{
-          'id': 'garba-duet',
-          'name': 'Garba Duet',
-          'emoji': '💃',
-          'coin_cost': 7500,
-          'vip_level': 0,
-          'category': 'cp',
-        },
-        <String, Object>{
-          'id': 'kebab-platter',
-          'name': 'Kebab Platter',
-          'emoji': '🍢',
-          'coin_cost': 3125,
-          'vip_level': 0,
-          'category': 'backpack',
-        },
-        <String, Object>{
-          'id': 'heart-crystal',
-          'name': 'Heart Crystal',
-          'emoji': '💗',
-          'coin_cost': 5000,
-          'vip_level': 0,
-          'category': 'normal',
-        },
-        <String, Object>{
-          'id': 'diya-blessing',
-          'name': 'Diya Blessing',
-          'emoji': '🪔',
-          'coin_cost': 1563,
-          'vip_level': 0,
-          'category': 'normal',
-        },
-        <String, Object>{
-          'id': 'royal-thali',
-          'name': 'Royal Thali',
-          'emoji': '🍽️',
-          'coin_cost': 5625,
-          'vip_level': 0,
-          'category': 'luxury',
-        },
-        <String, Object>{
-          'id': 'magic-lamp',
-          'name': 'Magic Lamp',
-          'coin_cost': 12500,
-          'vip_level': 0,
-          'category': 'normal',
-          'asset_key': 'gifts/normal-3d/magic-lamp.png',
-          'local_asset': 'assets/images/gold_lamp.png',
-        },
-        <String, Object>{
-          'id': 'rainbow-gemstones',
-          'name': 'Rainbow Gemstones',
-          'emoji': '💎',
-          'coin_cost': 3750,
-          'vip_level': 0,
-          'category': 'normal',
-        },
-        <String, Object>{
-          'id': 'flower-swing',
-          'name': 'Flower Swing',
-          'emoji': '🌺',
-          'coin_cost': 6875,
-          'vip_level': 0,
-          'category': 'cp',
-        },
-        <String, Object>{
-          'id': 'crown-shower',
-          'name': 'Crown Shower',
-          'emoji': '👑',
-          'coin_cost': 15625,
-          'vip_level': 0,
-          'category': 'luxury',
-        },
-        <String, Object>{
-          'id': 'palace-feast',
-          'name': 'Palace Feast',
-          'emoji': '🍛',
-          'coin_cost': 18750,
-          'vip_level': 0,
-          'category': 'luxury',
-        },
-        <String, Object>{
-          'id': 'wedding-stage',
-          'name': 'Wedding Stage',
-          'emoji': '💒',
-          'coin_cost': 25000,
-          'vip_level': 0,
-          'category': 'cp',
-        },
-        <String, Object>{
-          'id': 'royal-elephant',
-          'name': 'Royal Elephant',
-          'emoji': '🐘',
-          'coin_cost': 37500,
-          'vip_level': 0,
-          'category': 'country',
-        },
-        <String, Object>{
-          'id': 'maharaja-carriage',
-          'name': 'Maharaja Carriage',
-          'emoji': '🎠',
-          'coin_cost': 50000,
-          'vip_level': 0,
-          'category': 'luxury',
-        },
-        <String, Object>{
-          'id': 'firework-celebration',
-          'name': 'Firework Celebration',
-          'emoji': '🎆',
-          'coin_cost': 62500,
-          'vip_level': 0,
-          'category': 'lucky',
-        },
-        <String, Object>{
-          'id': 'galaxy-celebration',
-          'name': 'Galaxy Celebration',
-          'emoji': '🌌',
-          'coin_cost': 75000,
-          'vip_level': 0,
-          'category': 'lucky',
-        },
-      ];
 
   // The backend address is stored in fragments (see hidden_url.dart)
   // so it never appears as a readable URL anywhere in the app. It is
@@ -1815,30 +1667,117 @@ class BackendApi {
     return value?['ok'] == true;
   }
 
+  // Gift disk cache (Tinni, 2026-12-07): the catalog is cached on the phone
+  // disk (SharedPreferences) so the Gift Box opens instantly with no server
+  // round-trip. The server is only consulted in the background: the
+  // lightweight catalog-meta endpoint returns the SHA-256 version, and a
+  // full fetch happens only when the version changed or the cache is empty.
+  // Server fail + disk cache -> disk cache. Server fail + empty disk ->
+  // empty list (the old featured fallback went away with the 384-gift
+  // removal, so there is no local list left to resurrect).
+  static const String _giftCatalogJsonKey = 'gift_catalog_json';
+  static const String _giftCatalogHashKey = 'gift_catalog_hash';
+  static const String _giftCatalogUserKey = 'gift_catalog_user';
+
   Future<List<Map<String, dynamic>>> giftCatalog({
     required String userId,
   }) async {
-    final value = await _json(
-      'GET',
-      '/api/gifts/catalog?user_id=${Uri.encodeQueryComponent(userId)}',
-      returnErrorBody: true,
-    );
-    final rows = value?['gifts'];
-    final serverGifts = rows is List
-        ? rows
-              .whereType<Map>()
-              .map((row) => Map<String, dynamic>.from(row))
-              .toList(growable: false)
-        : const <Map<String, dynamic>>[];
+    final prefs = await SharedPreferences.getInstance();
+    final cached = _readDiskCatalog(prefs, userId);
+    if (cached != null) {
+      // Instant from disk; refresh in the background without blocking UI.
+      unawaited(_refreshCatalogInBackground(userId));
+      return cached;
+    }
+    final fresh = await _fetchCatalog(userId);
+    if (fresh != null) {
+      await _saveDiskCatalog(prefs, userId, fresh.$1, fresh.$2);
+      return fresh.$1;
+    }
+    return const <Map<String, dynamic>>[];
+  }
 
-    final featured = _featuredRoomGifts
-        .map((gift) => Map<String, dynamic>.from(gift))
-        .toList(growable: false);
-    // The local featured list is only an offline fallback. When the Worker
-    // returns a catalog (even an empty one), it is authoritative: this makes
-    // Owner edits and deletes take effect rather than resurrecting local gifts.
-    if (rows is List) return serverGifts;
-    return featured;
+  /// Lightweight version check (GET /api/gifts/catalog-meta). Null on any
+  /// failure — the caller keeps the disk cache in that case.
+  Future<String?> giftCatalogVersion({required String userId}) async {
+    try {
+      final value = await _json(
+        'GET',
+        '/api/gifts/catalog-meta?user_id=${Uri.encodeQueryComponent(userId)}',
+      );
+      final version = value?['catalog_version']?.toString() ?? '';
+      return version.isEmpty ? null : version;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<(List<Map<String, dynamic>>, String)?> _fetchCatalog(
+    String userId,
+  ) async {
+    try {
+      final value = await _json(
+        'GET',
+        '/api/gifts/catalog?user_id=${Uri.encodeQueryComponent(userId)}',
+        returnErrorBody: true,
+      );
+      final rows = value?['gifts'];
+      if (rows is! List) return null;
+      final gifts = rows
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList(growable: false);
+      final version = value?['catalog_version']?.toString() ?? '';
+      return (gifts, version);
+    } catch (_) {
+      // A network drop or a bad (non-JSON) response must not kill the
+      // Gift Box — the caller falls back to the disk cache.
+      return null;
+    }
+  }
+
+  Future<void> _refreshCatalogInBackground(String userId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedHash = prefs.getString(_giftCatalogHashKey) ?? '';
+      final version = await giftCatalogVersion(userId: userId);
+      if (version == null || version.isEmpty || version == savedHash) return;
+      final fresh = await _fetchCatalog(userId);
+      if (fresh == null) return;
+      await _saveDiskCatalog(prefs, userId, fresh.$1, fresh.$2);
+    } catch (_) {
+      // Background refresh must never break the Gift Box.
+    }
+  }
+
+  List<Map<String, dynamic>>? _readDiskCatalog(
+    SharedPreferences prefs,
+    String userId,
+  ) {
+    if (prefs.getString(_giftCatalogUserKey) != userId) return null;
+    final raw = prefs.getString(_giftCatalogJsonKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return null;
+      return decoded
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList(growable: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _saveDiskCatalog(
+    SharedPreferences prefs,
+    String userId,
+    List<Map<String, dynamic>> gifts,
+    String version,
+  ) async {
+    await prefs.setString(_giftCatalogUserKey, userId);
+    await prefs.setString(_giftCatalogJsonKey, jsonEncode(gifts));
+    await prefs.setString(_giftCatalogHashKey, version);
   }
 
   Future<List<Map<String, dynamic>>> customGifts({

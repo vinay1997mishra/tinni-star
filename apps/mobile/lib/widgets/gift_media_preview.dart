@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../infra/backend_api.dart';
+import '../infra/gift_media_cache.dart';
 
 class GiftMediaPreview extends StatefulWidget {
   const GiftMediaPreview({
@@ -35,11 +37,15 @@ class GiftMediaPreview extends StatefulWidget {
 class _GiftMediaPreviewState extends State<GiftMediaPreview> {
   VideoPlayerController? _controller;
   bool _videoReady = false;
+  // Disk-cached tile image (Tinni, 2026-12-07): once downloaded, the tile
+  // PNG lives on the phone disk and shows instantly with no network.
+  File? _cachedImageFile;
 
   @override
   void initState() {
     super.initState();
     unawaited(_configureVideo());
+    unawaited(_loadCachedImage());
   }
 
   @override
@@ -49,6 +55,18 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
         oldWidget.assetKey != widget.assetKey) {
       unawaited(_configureVideo());
     }
+    if (oldWidget.assetKey != widget.assetKey) {
+      _cachedImageFile = null;
+      unawaited(_loadCachedImage());
+    }
+  }
+
+  Future<void> _loadCachedImage() async {
+    final key = widget.assetKey.trim();
+    if (key.isEmpty) return;
+    final file = await GiftMediaCache.instance.fileFor(widget.backend, key);
+    if (!mounted || widget.assetKey.trim() != key) return;
+    setState(() => _cachedImageFile = file);
   }
 
   Future<void> _configureVideo() async {
@@ -108,12 +126,19 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
 
     final assetKey = widget.assetKey.trim();
     if (assetKey.isNotEmpty) {
-      return Image.network(
-        widget.backend.fileUrl(assetKey),
-        headers: widget.backend.fileHeaders,
-        fit: widget.fit,
-        errorBuilder: (_, __, ___) => _emojiFallback(),
-      );
+      // Disk-cached tile (Tinni, 2026-12-07): Image.file when the PNG is
+      // already on the phone disk, so the tile shows instantly. While it
+      // downloads (or if the download failed) the emoji shows — never a
+      // spinner, so the box never looks like a web page.
+      final cachedFile = _cachedImageFile;
+      if (cachedFile != null) {
+        return Image.file(
+          cachedFile,
+          fit: widget.fit,
+          errorBuilder: (_, __, ___) => _emojiFallback(),
+        );
+      }
+      return _emojiFallback();
     }
 
     final controller = _controller;

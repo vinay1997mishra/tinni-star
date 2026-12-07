@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../app/app_state.dart';
 import '../ui/tinni_style.dart';
 import '../vip/vip_visual_assets.dart';
+import '../widgets/disk_cached_image.dart';
 
 Future<void> showGreedyGirl(BuildContext context, AppState state) async {
   await NavGuard.showSheet<void>(
@@ -196,13 +197,15 @@ class _GreedyGirlScreenState extends State<GreedyGirlScreen> {
   }
 
   /// Keep the game board's static R2 artwork visible during betting.
-  Widget _kissBackground() => Image.network(
-        greedyGirlBackgroundUrl,
+  /// Game disk cache (Tinni, 2026-12-07): the background downloads once
+  /// and stays on the phone disk permanently, so the next game open
+  /// shows it from the cache, never from the server again.
+  Widget _kissBackground() => DiskCachedImage(
+        url: greedyGirlBackgroundUrl,
         key: const Key('greedy-girl-mascot'),
         fit: BoxFit.cover,
         alignment: Alignment.center,
         filterQuality: FilterQuality.high,
-        errorBuilder: (_, _, _) => const SizedBox.shrink(),
       );
 
   Future<void> _load({bool silent = false}) async {
