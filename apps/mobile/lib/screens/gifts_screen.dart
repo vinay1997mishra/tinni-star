@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../core/nav_guard.dart';
 
 import '../app/app_state.dart';
 import '../ui/tinni_style.dart';
@@ -104,7 +105,7 @@ class _GiftsScreenState extends State<GiftsScreen> {
   Future<RoomSummary?> _chooseRoom() async {
     if (state.rooms.isEmpty) await state.refreshRooms();
     if (!mounted) return null;
-    return showModalBottomSheet<RoomSummary>(
+    return NavGuard.showSheet<RoomSummary>(
       context: context,
       showDragHandle: true,
       backgroundColor: Colors.transparent,

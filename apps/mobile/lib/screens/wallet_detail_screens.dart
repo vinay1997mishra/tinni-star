@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/nav_guard.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -177,7 +178,7 @@ class _CoinsHistoryScreenState extends State<CoinsHistoryScreen> {
                             ),
                           ),
                           FilledButton.tonal(
-                            onPressed: () => Navigator.of(context).push(
+                            onPressed: () => NavGuard.push(context, 
                               MaterialPageRoute<void>(
                                 builder: (_) => SellerReceivedCoinsScreen(
                                   state: widget.state,
@@ -813,7 +814,7 @@ class _RoleWalletDetailScreenState
   }) async {
     final first = TextEditingController();
     final second = TextEditingController();
-    final result = await showDialog<String>(
+    final result = await NavGuard.showPopup<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),

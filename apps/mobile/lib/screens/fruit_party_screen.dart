@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/nav_guard.dart';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -9,7 +10,7 @@ import '../ui/tinni_style.dart';
 import '../vip/vip_visual_assets.dart';
 
 Future<void> showFruitParty(BuildContext context, AppState state) async {
-  await showModalBottomSheet<void>(
+  await NavGuard.showSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

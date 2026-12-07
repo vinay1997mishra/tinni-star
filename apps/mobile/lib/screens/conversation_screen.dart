@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/nav_guard.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
@@ -282,7 +283,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
     if (sendingEnvelope || !widget.state.hasVipPrivilege('red_envelope')) return;
     final amountController = TextEditingController();
-    final amount = await showDialog<int>(
+    final amount = await NavGuard.showPopup<int>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Send to ${widget.otherName}'),
@@ -434,7 +435,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       }
       return;
     }
-    final source = await showModalBottomSheet<ImageSource>(
+    final source = await NavGuard.showSheet<ImageSource>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
@@ -563,7 +564,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       );
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await NavGuard.showPopup<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('Send ${chosen['name'] ?? 'gift'}?'),
@@ -661,7 +662,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       return;
     }
     final call = Map<String, dynamic>.from(raw);
-    await Navigator.of(context).push<void>(
+    await NavGuard.push<void>(context, 
       MaterialPageRoute<void>(
         builder: (_) => DirectCallScreen(
           state: widget.state,

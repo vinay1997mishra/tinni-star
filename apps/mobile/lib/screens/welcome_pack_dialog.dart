@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../core/nav_guard.dart';
 
 import '../app/app_state.dart';
 
@@ -12,7 +13,7 @@ Future<void> showWelcomePackDialog(
   BuildContext context, {
   required AppState state,
 }) async {
-  await showDialog<void>(
+  await NavGuard.showPopup<void>(
     context: context,
     barrierDismissible: false,
     barrierColor: const Color(0xB300020C),

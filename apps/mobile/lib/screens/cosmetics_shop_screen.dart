@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../core/nav_guard.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
 
 import '../app/app_state.dart';
@@ -191,7 +192,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
     final id = item['id']?.toString() ?? '';
     if (id.isEmpty || _busy.contains(id)) return;
     final controller = TextEditingController();
-    final recipient = await showDialog<String>(
+    final recipient = await NavGuard.showPopup<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('Send ${item['name']}'),
@@ -226,7 +227,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
       return;
     }
 
-    final confirm = await showDialog<bool>(
+    final confirm = await NavGuard.showPopup<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Confirm gift'),
@@ -304,7 +305,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
   void _selectCategory(int index) {
     final item = _categories[index];
     if (item.kind == 'unique_id') {
-      Navigator.of(context).push<void>(
+      NavGuard.push<void>(context, 
         MaterialPageRoute<void>(
           builder: (_) => UniqueIdStoreScreen(state: widget.state),
         ),

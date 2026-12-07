@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../core/nav_guard.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -128,7 +129,7 @@ class _InviteShareScreenState extends State<InviteShareScreen> {
     }
     providers = loaded;
     providersLoading = false;
-    await showDialog<void>(
+    await NavGuard.showPopup<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
@@ -450,7 +451,7 @@ class _InviteShareScreenState extends State<InviteShareScreen> {
                         _goldButton(
                           label: 'Get Coins',
                           icon: Icons.monetization_on_rounded,
-                          onPressed: () => Navigator.push(
+                          onPressed: () => NavGuard.push(
                             context,
                             MaterialPageRoute<void>(
                               builder: (_) => RechargeScreen(state: state),

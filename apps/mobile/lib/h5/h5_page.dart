@@ -4,6 +4,7 @@
 // The content base is stored in fragments (see hidden_url.dart), hidden-
 // style, so the backend address never shows in the app code.
 import 'dart:async';
+import '../core/nav_guard.dart';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -551,7 +552,7 @@ class H5WebViewState extends State<H5WebView> {
 
   Future<String?> _askStoreRecipient(String itemName) async {
     final TextEditingController controller = TextEditingController();
-    final String? recipient = await showDialog<String>(
+    final String? recipient = await NavGuard.showPopup<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('Send $itemName'),
@@ -579,7 +580,7 @@ class H5WebViewState extends State<H5WebView> {
   }
 
   Future<bool> _confirmStoreSend(String itemName, String recipient) async {
-    final bool? confirm = await showDialog<bool>(
+    final bool? confirm = await NavGuard.showPopup<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Confirm gift'),

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../core/nav_guard.dart';
 
 import '../app/app_state.dart';
 import '../h5/h5_page.dart';
@@ -40,7 +41,7 @@ class _GamesScreenState extends State<GamesScreen> {
     required int playerCount,
     String? colorPair,
   }) async {
-    await Navigator.push<void>(
+    await NavGuard.push<void>(
       context,
       MaterialPageRoute<void>(
         builder: (_) => const H5WebViewScreen(page: H5Page.ludo),
@@ -49,7 +50,7 @@ class _GamesScreenState extends State<GamesScreen> {
   }
 
   Future<void> _openLocalLudo(int playerCount) async {
-    await Navigator.push<void>(
+    await NavGuard.push<void>(
       context,
       MaterialPageRoute<void>(
         builder: (_) => LocalLudoScreen(playerCount: playerCount),
@@ -59,7 +60,7 @@ class _GamesScreenState extends State<GamesScreen> {
 
   /// 2-player cross-pair choice: Red vs Yellow or Blue vs Green.
   Future<void> _pickOnlinePair() async {
-    final pair = await showModalBottomSheet<String>(
+    final pair = await NavGuard.showSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
@@ -106,7 +107,7 @@ class _GamesScreenState extends State<GamesScreen> {
     final roomId = widget.roomId?.trim() ?? '';
     // No room: play on this phone (local Ludo, 2 or 4 players).
     if (roomId.isEmpty) {
-      final count = await showModalBottomSheet<int>(
+      final count = await NavGuard.showSheet<int>(
         context: context,
         showDragHandle: true,
         builder: (sheetContext) => SafeArea(
@@ -140,7 +141,7 @@ class _GamesScreenState extends State<GamesScreen> {
       return;
     }
     // In a room: online Ludo, pick 2 or 4 players first.
-    final count = await showModalBottomSheet<int>(
+    final count = await NavGuard.showSheet<int>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(

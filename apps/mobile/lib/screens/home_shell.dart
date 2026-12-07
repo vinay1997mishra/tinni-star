@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/nav_guard.dart';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -219,7 +220,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       final String url =
           '$signed?userId=${Uri.encodeComponent(widget.state.userId)}'
           '&token=<redacted>&t=$t';
-      await Navigator.of(context).push<void>(
+      await NavGuard.push<void>(context, 
         MaterialPageRoute<void>(
           builder: (_) => Scaffold(
             appBar: AppBar(title: const Text('Weekly Rewards')),
@@ -293,7 +294,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final controller = TextEditingController();
     String? error;
     bool joining = false;
-    final joined = await showDialog<bool>(
+    final joined = await NavGuard.showPopup<bool>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => StatefulBuilder(
@@ -503,7 +504,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _anyDialogOpen = true;
       bool? accept;
       try {
-        accept = await showDialog<bool>(
+        accept = await NavGuard.showPopup<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Row(
@@ -1043,7 +1044,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
   }
 
   void _openWelcomePage() {
-    Navigator.of(context).push(
+    NavGuard.push(context, 
       MaterialPageRoute<void>(
         builder: (_) => const _WelcomeInfoPage(),
       ),
@@ -1051,7 +1052,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
   }
 
   void _openOfficialInfoPage() {
-    Navigator.of(context).push(
+    NavGuard.push(context, 
       MaterialPageRoute<void>(
         builder: (_) => const _OfficialInfoPage(),
       ),
@@ -1106,7 +1107,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
     BuildContext context, {
     int initialTab = 1,
   }) async {
-    final room = await Navigator.of(context).push<RoomSummary>(
+    final room = await NavGuard.push<RoomSummary>(context, 
       MaterialPageRoute<RoomSummary>(
         builder: (_) => RankingScreen(
           state: state,
@@ -1137,7 +1138,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
         return;
       }
     }
-    final draft = await showModalBottomSheet<_CreateRoomDraft>(
+    final draft = await NavGuard.showSheet<_CreateRoomDraft>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1199,7 +1200,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
       }
 
       if (!context.mounted) return;
-      await Navigator.push(
+      await NavGuard.push(
         context,
         MaterialPageRoute(
           builder: (_) => RoomScreen(state: state, room: room),
@@ -1226,7 +1227,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
         recentRoomIds.removeRange(4, recentRoomIds.length);
       }
     });
-    Navigator.push(
+    NavGuard.push(
       context,
       MaterialPageRoute(
         builder: (_) => RoomScreen(state: state, room: room),
@@ -1413,7 +1414,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
                             .toList(growable: false),
                         avatarHeaders: state.backend.fileHeaders,
                         fallbackIcon: Icons.groups_rounded,
-                        onTap: () => Navigator.push(
+                        onTap: () => NavGuard.push(
                           context,
                           MaterialPageRoute<void>(
                             builder: (_) => TopFamiliesScreen(state: state),
@@ -1502,7 +1503,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
   }
 
   Future<void> _showHomeNotifications() async {
-    await showModalBottomSheet<void>(
+    await NavGuard.showSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       showDragHandle: true,
@@ -1830,7 +1831,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
         'Weekly CP',
         'Couple ranking, intimacy and heartbeat activities',
         Icons.favorite_rounded,
-        () => Navigator.push(
+        () => NavGuard.push(
           context,
           MaterialPageRoute<void>(
             builder: (_) => CpRankingScreen(state: state),
@@ -1841,7 +1842,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
         'VIP Celebration',
         'VIP privileges, entry status and royal rewards',
         Icons.workspace_premium_rounded,
-        () => Navigator.push(
+        () => NavGuard.push(
           context,
           MaterialPageRoute<void>(
             builder: (_) => const H5WebViewScreen(page: H5Page.vip),
@@ -1852,7 +1853,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
         'Family Party',
         'Family sign-in, contribution and group activities',
         Icons.groups_rounded,
-        () => Navigator.push(
+        () => NavGuard.push(
           context,
           MaterialPageRoute<void>(
             builder: (_) => TopFamiliesScreen(state: state),
@@ -2039,7 +2040,7 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
               IconButton(
                 tooltip: 'Search',
                 icon: const Icon(Icons.search_rounded),
-                onPressed: () => Navigator.of(context).push(
+                onPressed: () => NavGuard.push(context, 
                   MaterialPageRoute<void>(
                     builder: (_) =>
                         GlobalSearchScreen(state: widget.state),
@@ -2086,7 +2087,7 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
                     child: _RoomCard(
                       state: widget.state,
                       room: room,
-                      onTap: () => Navigator.push(
+                      onTap: () => NavGuard.push(
                         context,
                         MaterialPageRoute(
                           builder: (_) =>
@@ -2121,7 +2122,7 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
                 child: _RoomCard(
                   state: widget.state,
                   room: room,
-                  onTap: () => Navigator.push(
+                  onTap: () => NavGuard.push(
                     context,
                     MaterialPageRoute(
                       builder: (_) =>
@@ -3130,7 +3131,7 @@ class _CreateRoomSheetState extends State<_CreateRoomSheet> {
   }
 
   Future<void> _pickPhoto() async {
-    final source = await showModalBottomSheet<ImageSource>(
+    final source = await NavGuard.showSheet<ImageSource>(
       context: context,
       backgroundColor: Colors.transparent,
       showDragHandle: true,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/nav_guard.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
@@ -89,7 +90,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
     final id = row['user_id']?.toString() ?? '';
     if (id.isEmpty || id == state.userId) return;
     final name = row['display_name']?.toString().trim();
-    await Navigator.of(context).push<void>(
+    await NavGuard.push<void>(context, 
       MaterialPageRoute<void>(
         builder: (_) => ConversationScreen(
           state: state,
@@ -103,7 +104,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
   Future<void> _openOwnRoleWallet() async {
     final role = state.userRole;
     if (role != 'coin_seller' && role != 'merchant') return;
-    await Navigator.of(context).push<void>(
+    await NavGuard.push<void>(context, 
       MaterialPageRoute<void>(
         builder: (_) => RoleWalletDetailScreen(
           state: state,
@@ -316,7 +317,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
                           child: TinniPanel(
                             key: const Key('recharge-diamonds-card'),
                             onTap: () async {
-                              await Navigator.of(context).push<void>(
+                              await NavGuard.push<void>(context, 
                                 MaterialPageRoute<void>(
                                   builder: (_) =>
                                       DiamondsWalletScreen(state: state),
