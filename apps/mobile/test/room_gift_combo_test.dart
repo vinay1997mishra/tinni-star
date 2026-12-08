@@ -117,7 +117,7 @@ void main() {
     expect(source, contains("result?['gift_count']"));
     expect(source, contains("result?['gift_total_cost']"));
     expect(source, contains('x\$sentCount'));
-    expect(source, contains("'count': sentCount,"));
+    expect(source, contains("..['count'] = sentCount"));
     // Remote members see the count too (gift-events feed carries it).
     expect(source, contains("verifiedEvent['count']"));
     expect(source, contains('x\$giftCount'));
