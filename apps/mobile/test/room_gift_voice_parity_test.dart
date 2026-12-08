@@ -106,16 +106,16 @@ void main() {
     expect(source, contains('required String videoKey'));
   });
 
-  test('gift events arrive only via the Worker feed poll, no data channel', () {
-    // The previous voice provider (and its data channel) was removed
-    // (Tinni, 2026-12-08); its replacement lands in the next PR.
-    // Until then the committed Worker event feed (3s poll) is the
-    // only gift path — no live data-channel publish exists.
+  test('gift events use LiveKit reliable room-wide data delivery', () {
+    final rtc = File('lib/infra/livekit_rtc.dart').readAsStringSync();
     final room = File('lib/screens/room_screen.dart').readAsStringSync();
-    expect(File('lib/infra/agora_rtc.dart').existsSync(), isFalse);
-    expect(room, isNot(contains('publishGiftEvent(')));
-    expect(room, isNot(contains('_rtcGiftSubscription')));
+    expect(rtc, contains('publishGiftEvent('));
+    expect(rtc, contains('publishData('));
+    expect(rtc, contains('reliable: true'));
+    expect(rtc, contains("topic: 'gift'"));
+    expect(room, contains('_rtcGiftSubscription'));
     expect(room, contains('_handleLiveGiftEvent('));
+    expect(room, contains('senderIdentity: event.senderAccount'));
     expect(room, contains('eventId: eventId'));
     expect(
       room,
@@ -159,33 +159,39 @@ void main() {
     },
   );
 
-  test(
-    'all voice surfaces use the local fallback and retain speaker controls',
-    () {
-      // The previous voice provider was removed (Tinni, 2026-12-08);
-      // its replacement lands in the next PR. Until then every voice
-      // surface builds the local adapter, which reports voice as
-      // unavailable instead of a fake "joined" mic — and no file in
-      // the app mentions the previous provider any more.
-      final party = File('lib/screens/room_screen.dart').readAsStringSync();
-      final direct = File(
-        'lib/screens/direct_call_screen.dart',
-      ).readAsStringSync();
-      final game = File('lib/screens/game_room_screen.dart').readAsStringSync();
-      expect(party, contains('LocalRtcAdapter()'));
-      expect(direct, contains('LocalRtcAdapter()'));
-      expect(game, contains('LocalRtcAdapter()'));
-      expect(party, contains('setSpeakerphoneOn(next)'));
-      expect(direct, contains('setSpeakerphoneOn(next)'));
-      expect(game, contains('setSpeakerphoneOn(next)'));
-      expect(party.toLowerCase(), isNot(contains('agora')));
-      expect(direct.toLowerCase(), isNot(contains('agora')));
-      expect(game.toLowerCase(), isNot(contains('agora')));
-      expect(File('lib/infra/agora_rtc.dart').existsSync(), isFalse);
-      final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, isNot(contains('agora_rtc_engine')));
-    },
-  );
+  test('all voice surfaces use LiveKit only and retain speaker controls', () {
+    final party = File('lib/screens/room_screen.dart').readAsStringSync();
+    final direct = File(
+      'lib/screens/direct_call_screen.dart',
+    ).readAsStringSync();
+    final game = File('lib/screens/game_room_screen.dart').readAsStringSync();
+    expect(party, contains("channelType: 'party'"));
+    expect(direct, contains("channelType: 'call'"));
+    expect(game, contains("channelType: 'game'"));
+    expect(party, contains('setSpeakerphoneOn(next)'));
+    expect(direct, contains('setSpeakerphoneOn(next)'));
+    expect(game, contains('setSpeakerphoneOn(next)'));
+    // LiveKit is the only voice provider (Tinni, 2026-12-08): every
+    // voice surface builds the LiveKit adapter directly, and no
+    // file in the app mentions the previous provider any more.
+    expect(party, contains('LiveKitRtcAdapter('));
+    expect(direct, contains('LiveKitRtcAdapter('));
+    expect(game, contains('LiveKitRtcAdapter('));
+    expect(party.toLowerCase(), isNot(contains('agora')));
+    expect(direct.toLowerCase(), isNot(contains('agora')));
+    expect(game.toLowerCase(), isNot(contains('agora')));
+    expect(File('lib/infra/agora_rtc.dart').existsSync(), isFalse);
+    expect(File('lib/infra/voice_provider.dart').existsSync(), isFalse);
+    expect(party, contains('_bindRtcEvents('));
+  });
+
+  test('LiveKit speaking levels come from SDK active-speaker events', () {
+    final source = File('lib/infra/livekit_rtc.dart').readAsStringSync();
+    expect(source, contains('ActiveSpeakersChangedEvent'));
+    expect(source, contains('audioLevel'));
+    expect(source, contains('clamp(0.0, 1.0)'));
+    expect(source, contains('speakingLevelsListenable'));
+  });
 
   test('glass gift send shows the 3D image flying, not the emoji', () {
     // Glass gifts (Vinay, 2026-11-22): when a gift is sent, the thing
@@ -269,9 +275,9 @@ void main() {
     // The sender's win snackbar replaces the plain "sent" snackbar.
     expect(send, contains('Lucky win! You won \$luckyWinCoins coins'));
 
-    // The win banner helper exists and is wired into the receiver
-    // path (the 3s poll), so every member sees the win when the
-    // gift plays.
+    // The win banner helper exists and is wired into both receiver
+    // paths (the 3s poll and the LiveKit live event), so every member
+    // sees the win when the gift plays.
     expect(room, contains('void _showLuckyWinAnnouncement('));
     expect(room, contains("event['lucky_win_coins']"));
     expect(room, contains('won \$winCoins coins on a Lucky \$giftName'));

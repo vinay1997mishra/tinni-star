@@ -9,6 +9,7 @@ import '../utils/public_user_id.dart';
 import '../background/room_permission_bridge.dart';
 import '../infra/backend_api.dart';
 import '../infra/realtime.dart';
+import '../infra/livekit_rtc.dart';
 import '../infra/local_message_cache.dart';
 import '../widgets/gift_media_preview.dart';
 import '../ui/tinni_style.dart';
@@ -298,11 +299,12 @@ class _SharedGameRoomScreenState extends State<SharedGameRoomScreen> {
       return;
     }
 
-    // Voice (Tinni, 2026-12-08): the previous provider was removed;
-    // its replacement lands in the next PR. Until then there is no
-    // real voice connection — the local adapter reports voice as
-    // unavailable.
-    final adapter = LocalRtcAdapter();
+    // Voice (Tinni, 2026-12-08): LiveKit is the only provider.
+    final adapter = LiveKitRtcAdapter(
+      apiBase: Uri.parse(BackendApi.origin),
+      channelType: 'game',
+      deviceKey: BackendApi.deviceKey ?? '',
+    );
     try {
       await adapter.join(widget.roomId, widget.state.userId, authToken: token);
       if (!mounted) {
