@@ -9,7 +9,6 @@ import '../app/app_state.dart';
 import '../i18n/tinnistar_localization.dart';
 import '../ui/tinni_style.dart';
 import 'legal_policy_screen.dart';
-import 'reset_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.state});
@@ -32,12 +31,10 @@ class _LoginScreenState extends State<LoginScreen> {
   String _avatarExtension = 'jpg';
   String _avatarContentType = 'image/jpeg';
   bool _savingProfile = false;
-  bool _emailSignupDraft = false;
   bool _agreedToTerms = false;
-  String _pendingSignupEmail = '';
 
   AppState get state => widget.state;
-  bool get _showProfileForm => state.needsProfileSetup || _emailSignupDraft;
+  bool get _showProfileForm => state.needsProfileSetup;
 
   @override
   void initState() {
@@ -91,7 +88,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String get _dobLabel {
     final value = _dateOfBirth;
-    if (value == null) return 'Date of birth';
+    if (value == null) return tinniStarText(_selectedLanguage, 'login_dob');
     final day = value.day.toString().padLeft(2, '0');
     final month = value.month.toString().padLeft(2, '0');
     return '$day/$month/${value.year}';
@@ -318,290 +315,6 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Future<void> _emailLogin() async {
-    if (state.signingIn || _savingProfile) return;
-    final emailController = TextEditingController();
-    final passwordController = TextEditingController();
-    final action = await NavGuard.showPopup<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Email / Gmail Login'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const Key('email-login-address'),
-              controller: emailController,
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const [AutofillHints.email],
-              decoration: const InputDecoration(
-                labelText: 'Email / Gmail ID',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('email-login-password'),
-              controller: passwordController,
-              obscureText: true,
-              autofillHints: const [AutofillHints.password],
-              decoration: const InputDecoration(
-                labelText: 'Tinni Star Password',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            key: const Key('reset-password-link'),
-            onPressed: () => Navigator.pop(dialogContext, 'reset'),
-            child: const Text('Reset password'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'create'),
-            child: const Text('Create Email ID'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, 'login'),
-            child: const Text('Login'),
-          ),
-        ],
-      ),
-    );
-    final email = emailController.text.trim();
-    final password = passwordController.text;
-    emailController.dispose();
-    passwordController.dispose();
-    if (!mounted || action == null) return;
-
-    if (action == 'reset') {
-      final result = await NavGuard.push<String>(context, 
-        MaterialPageRoute<String>(
-          builder: (_) => ResetPasswordScreen(
-            state: state,
-            initialEmail: email,
-          ),
-        ),
-      );
-      if (result != null && mounted) {
-        _notice('Password reset successfully. Login with your new password.');
-      }
-      return;
-    }
-
-    if (action == 'create') {
-      await _createEmailAccount(initialEmail: email);
-      return;
-    }
-
-    if (!email.contains('@') || password.isEmpty) {
-      _notice('Enter your email and Tinni Star password.');
-      return;
-    }
-    final ok = await state.signInWithEmail(email: email, password: password);
-    if (ok && state.needsProfileSetup && mounted) {
-      _hydrateProfileFields();
-      setState(() {});
-    }
-  }
-
-  Future<void> _createEmailAccount({
-    String initialEmail = '',
-    bool profileAlreadyCollected = false,
-  }) async {
-    if (state.signingIn || _savingProfile) return;
-    if (!profileAlreadyCollected) {
-      _pendingSignupEmail = initialEmail;
-      _hydrateProfileFields();
-      if (mounted) setState(() => _emailSignupDraft = true);
-      return;
-    }
-    if (!_validateProfile()) return;
-    final emailController = TextEditingController(text: initialEmail);
-    final email = await NavGuard.showPopup<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Create Email ID'),
-        content: TextField(
-          controller: emailController,
-          keyboardType: TextInputType.emailAddress,
-          autofillHints: const [AutofillHints.email],
-          decoration: const InputDecoration(
-            labelText: 'Email / Gmail ID',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final value = emailController.text.trim();
-              if (value.contains('@')) {
-                Navigator.pop(dialogContext, value);
-              } else {
-                // Tap feedback (2026-12-07): an invalid email used to make
-                // the button do nothing at all — tell the user instead.
-                ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  const SnackBar(
-                    content: Text('Enter a valid email address'),
-                  ),
-                );
-              }
-            },
-            child: const Text('Send OTP'),
-          ),
-        ],
-      ),
-    );
-    emailController.dispose();
-    if (email == null || !mounted) return;
-
-    final started = await state.backend.startEmailOtp(
-      email: email,
-      purpose: 'signup',
-    );
-    if (!mounted) return;
-    if (started?['ok'] != true) {
-      _notice(started?['error']?.toString() ?? 'OTP could not be sent');
-      return;
-    }
-    final requestId = started?['request_id']?.toString() ?? '';
-    if (requestId.isEmpty) return;
-
-    final otpController = TextEditingController();
-    final otp = await NavGuard.showPopup<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Verify Email OTP'),
-        content: TextField(
-          key: const Key('email-otp-field'),
-          controller: otpController,
-          keyboardType: TextInputType.number,
-          maxLength: 6,
-          decoration: const InputDecoration(
-            labelText: '6-digit OTP',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final value = otpController.text.trim();
-              if (RegExp(r'^\d{6}$').hasMatch(value)) {
-                Navigator.pop(dialogContext, value);
-              } else {
-                // Tap feedback (2026-12-07): a short/wrong OTP used to make
-                // the button do nothing at all — tell the user instead.
-                ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  const SnackBar(
-                    content: Text('Enter the 6-digit OTP'),
-                  ),
-                );
-              }
-            },
-            child: const Text('Verify'),
-          ),
-        ],
-      ),
-    );
-    otpController.dispose();
-    if (otp == null || !mounted) return;
-
-    final verified = await state.backend.verifyEmailOtp(
-      requestId: requestId,
-      otp: otp,
-    );
-    if (!mounted) return;
-    if (verified?['ok'] != true) {
-      _notice(verified?['error']?.toString() ?? 'OTP verification failed');
-      return;
-    }
-    final setupToken = verified?['setup_token']?.toString() ?? '';
-    if (setupToken.isEmpty) return;
-
-    final passwordController = TextEditingController();
-    final confirmController = TextEditingController();
-    final password = await NavGuard.showPopup<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Create Tinni Star Password'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const Key('email-new-password'),
-              controller: passwordController,
-              obscureText: true,
-              autofillHints: const [AutofillHints.newPassword],
-              decoration: const InputDecoration(
-                labelText: 'New Password',
-                helperText: 'Minimum 8 characters',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('email-confirm-password'),
-              controller: confirmController,
-              obscureText: true,
-              autofillHints: const [AutofillHints.newPassword],
-              decoration: const InputDecoration(
-                labelText: 'Confirm Password',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final value = passwordController.text;
-              if (value.length >= 8 && value == confirmController.text) {
-                Navigator.pop(dialogContext, value);
-              } else {
-                // Tap feedback (2026-12-07): a short or mismatched password
-                // used to make the button do nothing at all — tell the
-                // user instead.
-                ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      value.length < 8
-                          ? 'Password must be at least 8 characters'
-                          : 'Passwords do not match',
-                    ),
-                  ),
-                );
-              }
-            },
-            child: const Text('Create'),
-          ),
-        ],
-      ),
-    );
-    passwordController.dispose();
-    confirmController.dispose();
-    if (password == null || !mounted) return;
-
-    final ok = await state.completeEmailSignup(
-      setupToken: setupToken,
-      password: password,
-      name: _nameController.text.trim(),
-      dateOfBirthValue: _dobApiValue,
-    );
-    if (ok && mounted) {
-      setState(() => _emailSignupDraft = false);
-      if (state.needsProfileSetup) await _finishProfile();
-    } else if (mounted && !state.isAuthenticated) {
-      setState(() => _emailSignupDraft = true);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final busy = state.signingIn || _savingProfile;
@@ -631,8 +344,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 4),
                       Text(
                         _showProfileForm
-                            ? 'Complete your profile to continue'
-                            : 'Sign in or create your account',
+                            ? tinniStarText(
+                                _selectedLanguage,
+                                'login_complete_profile',
+                              )
+                            : tinniStarText(
+                                _selectedLanguage,
+                                'login_subtitle',
+                              ),
                         style: const TextStyle(
                           color: TinniPalette.muted,
                           fontSize: 12,
@@ -647,7 +366,13 @@ class _LoginScreenState extends State<LoginScreen> {
                           (state.pendingGoogleEmail?.trim().isNotEmpty ==
                               true)) ...[
                         Text(
-                          'Signing up with ${state.pendingGoogleEmail!.trim()}',
+                          tinniStarText(
+                            _selectedLanguage,
+                            'login_signing_up_with',
+                          ).replaceAll(
+                            '{email}',
+                            state.pendingGoogleEmail!.trim(),
+                          ),
                           style: const TextStyle(
                             color: TinniPalette.muted,
                             fontSize: 12,
@@ -708,8 +433,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'Tap to add DP',
+                      Text(
+                        tinniStarText(_selectedLanguage, 'login_tap_dp'),
                         style: TextStyle(
                           color: TinniPalette.muted,
                           fontSize: 11,
@@ -723,8 +448,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               controller: _nameController,
                               textInputAction: TextInputAction.next,
                               maxLength: 60,
-                              decoration: const InputDecoration(
-                                labelText: 'Name',
+                              decoration: InputDecoration(
+                                labelText: tinniStarText(
+                                  _selectedLanguage,
+                                  'login_name',
+                                ),
                                 prefixIcon: Icon(Icons.badge_rounded),
                                 counterText: '',
                               ),
@@ -735,8 +463,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               onTap: busy ? null : _pickDateOfBirth,
                               borderRadius: BorderRadius.circular(12),
                               child: InputDecorator(
-                                decoration: const InputDecoration(
-                                  labelText: 'Date of birth',
+                                decoration: InputDecoration(
+                                  labelText: tinniStarText(
+                                    _selectedLanguage,
+                                    'login_dob',
+                                  ),
                                   prefixIcon: Icon(Icons.cake_rounded),
                                   suffixIcon: Icon(Icons.calendar_month_rounded),
                                 ),
@@ -756,14 +487,20 @@ class _LoginScreenState extends State<LoginScreen> {
                               onTap: busy ? null : _pickCountry,
                               borderRadius: BorderRadius.circular(12),
                               child: InputDecorator(
-                                decoration: const InputDecoration(
-                                  labelText: 'Country',
+                                decoration: InputDecoration(
+                                  labelText: tinniStarText(
+                                    _selectedLanguage,
+                                    'login_country',
+                                  ),
                                   prefixIcon: Icon(Icons.public_rounded),
                                   suffixIcon: Icon(Icons.arrow_drop_down_rounded),
                                 ),
                                 child: Text(
                                   _selectedCountry == null
-                                      ? 'Choose country'
+                                      ? tinniStarText(
+                                          _selectedLanguage,
+                                          'login_choose_country',
+                                        )
                                       : '${_selectedCountry!.flagEmoji} ${_selectedCountry!.name}',
                                   style: TextStyle(
                                     color: _selectedCountry == null
@@ -782,7 +519,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                 Expanded(
                                   child: ChoiceChip(
                                     key: const Key('create-id-gender-male'),
-                                    label: const Text('Male'),
+                                    label: Text(
+                                      tinniStarText(
+                                        _selectedLanguage,
+                                        'login_male',
+                                      ),
+                                    ),
                                     selected: _selectedGender == 'male',
                                     onSelected: busy
                                         ? null
@@ -795,7 +537,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                 Expanded(
                                   child: ChoiceChip(
                                     key: const Key('create-id-gender-female'),
-                                    label: const Text('Female'),
+                                    label: Text(
+                                      tinniStarText(
+                                        _selectedLanguage,
+                                        'login_female',
+                                      ),
+                                    ),
                                     selected: _selectedGender == 'female',
                                     onSelected: busy
                                         ? null
@@ -821,7 +568,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                           LegalPolicyScreen(state: state),
                                     ),
                                   ),
-                          child: const Text('Read Terms & Privacy'),
+                          child: Text(
+                            tinniStarText(
+                              _selectedLanguage,
+                              'login_read_terms',
+                            ),
+                          ),
                         ),
                       ),
                       CheckboxListTile(
@@ -833,8 +585,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             : (value) => setState(
                                   () => _agreedToTerms = value ?? false,
                                 ),
-                        title: const Text(
-                          'I have read and agree to the Terms and Privacy notice, including the Refunds policy.',
+                        title: Text(
+                          tinniStarText(
+                            _selectedLanguage,
+                            'login_agree_terms',
+                          ),
                         ),
                       ),
                       const SizedBox(height: 18),
@@ -845,12 +600,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           key: const Key('complete-profile-button'),
                           onPressed: busy || !_agreedToTerms
                               ? null
-                              : _emailSignupDraft
-                                  ? () => _createEmailAccount(
-                                        initialEmail: _pendingSignupEmail,
-                                        profileAlreadyCollected: true,
-                                      )
-                                  : _finishProfile,
+                              : _finishProfile,
                           icon: _savingProfile
                               ? const SizedBox.square(
                                   dimension: 20,
@@ -861,22 +611,13 @@ class _LoginScreenState extends State<LoginScreen> {
                                 )
                               : const Icon(Icons.check_circle_outline_rounded),
                           label: Text(
-                            _emailSignupDraft
-                                ? 'Continue to Email Sign-up'
-                                : 'Save Profile & Enter Tinni Star',
+                            tinniStarText(
+                              _selectedLanguage,
+                              'login_save_profile',
+                            ),
                           ),
                         ),
                       ),
-                      if (_emailSignupDraft)
-                        TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => setState(() {
-                                    _emailSignupDraft = false;
-                                    _pendingSignupEmail = '';
-                                  }),
-                          child: const Text('Back to Login'),
-                        ),
                       ],
                       if (!_showProfileForm) ...[
                       const SizedBox(height: 18),
@@ -884,8 +625,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: DropdownButtonFormField<String>(
                           key: const Key('login-language-selector'),
                           initialValue: _selectedLanguage,
-                          decoration: const InputDecoration(
-                            labelText: 'Language',
+                          decoration: InputDecoration(
+                            labelText: tinniStarText(
+                              _selectedLanguage,
+                              'login_language',
+                            ),
                             prefixIcon: Icon(Icons.language_rounded),
                           ),
                           items: tinniStarSupportedLanguages
@@ -920,18 +664,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 )
                               : const Icon(Icons.login_rounded),
-                          label: const Text('Continue with Google'),
-                        ),
-                      ),
-                      const SizedBox(height: 11),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 50,
-                        child: OutlinedButton.icon(
-                          key: const Key('email-login-button'),
-                          onPressed: busy ? null : _emailLogin,
-                          icon: const Icon(Icons.email_rounded),
-                          label: const Text('Email / Gmail Login'),
+                          label: Text(
+                            tinniStarText(
+                              _selectedLanguage,
+                              'login_continue_google',
+                            ),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 11),
@@ -960,8 +698,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ],
                       const SizedBox(height: 18),
-                      const Text(
-                        'By continuing, you agree to use Tinni Star responsibly.',
+                      Text(
+                        tinniStarText(
+                          _selectedLanguage,
+                          'login_agree_note',
+                        ),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: TinniPalette.muted,

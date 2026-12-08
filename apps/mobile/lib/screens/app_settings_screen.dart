@@ -147,11 +147,7 @@ class AppSettingsScreen extends StatelessWidget {
                     color: Colors.redAccent,
                   ),
                   title: Text(tinniStarText(language, 'sign_out')),
-                  subtitle: Text(
-                    state.authProvider == 'google'
-                        ? 'Google account'
-                        : 'Email account',
-                  ),
+                  subtitle: const Text('Google account'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () async {
                     await state.signOut();
