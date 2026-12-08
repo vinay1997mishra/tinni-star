@@ -1,22 +1,47 @@
 // Gift Box duplicate recipient (Mr. Wrong, 2026-12-08): in a room with
 // only Mr. Wrong in it, the To: row showed his name twice ("Vinay Mishra,
-// Vinay Mishra"). When the box is opened for your own ID while you are
-// absent from the members list, the receiver insert and the self insert
-// both add you — the picker now dedupes the recipients list by user_id,
-// so one user shows once, whichever path added them.
+// Vinay Mishra"). The members list can hold him under one spelling of his
+// ID while the receiver/self inserts use another, so the exact-match insert
+// checks miss and he is added a second time. The picker now dedupes the
+// recipients list by user_id, so one user shows once, whichever path added
+// them and whichever spelling of the ID each path used.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tinnistar/utils/gift_recipients.dart';
 
 void main() {
-  test('opening the box for your own ID while absent from members adds you once',
+  test('members row plus self insert under another ID spelling adds you once',
       () {
-    // The exact bug: members list has no self row, receiverId is your own
-    // ID, so both inserts add you.
+    // The bug: the members list holds you as "09100001" (display-padded
+    // public ID) while your own ID is "9100001", so the exact-match self
+    // check misses and the self insert adds you a second time.
+    final recipients = <Map<String, dynamic>>[
+      {'user_id': '09100001', 'display_name': 'Vinay Mishra'},
+    ];
+    const selfId = '9100001';
+    if (!recipients.any(
+      (row) => row['user_id']?.toString() == selfId,
+    )) {
+      recipients.insert(0, <String, dynamic>{
+        'user_id': selfId,
+        'display_name': 'Vinay Mishra',
+        'seat_index': 0,
+      });
+    }
+    expect(recipients.length, 2, reason: 'exact-match check misses the other spelling');
+    final deduped = dedupeGiftRecipients(recipients);
+    expect(deduped.length, 1);
+    expect(deduped.first['display_name'], 'Vinay Mishra');
+  });
+
+  test('the two inserts cannot both fire for the same ID spelling', () {
+    // The insert checks run in sequence on the same list, so the second
+    // one sees the first one's row. (This pins the behaviour the first
+    // test relies on: a duplicate needs two different ID spellings.)
     final recipients = <Map<String, dynamic>>[];
-    const receiverId = '10121724';
-    const selfId = '10121724';
+    const receiverId = '9100001';
+    const selfId = '9100001';
     if (receiverId.trim().isNotEmpty &&
         !recipients.any(
           (row) => row['user_id']?.toString() == receiverId,
@@ -35,32 +60,34 @@ void main() {
         'seat_index': 0,
       });
     }
-    expect(recipients.length, 2, reason: 'both inserts fire without dedup');
-    final deduped = dedupeGiftRecipients(recipients);
-    expect(deduped.length, 1);
-    expect(deduped.first['user_id'], '10121724');
-    expect(deduped.first['display_name'], 'Vinay Mishra');
+    expect(recipients.length, 1);
+    expect(dedupeGiftRecipients(recipients).length, 1);
   });
 
   test('a members list that already contains a user twice shows them once',
       () {
     final deduped = dedupeGiftRecipients(<Map<String, dynamic>>[
-      {'user_id': '10121724', 'display_name': 'Vinay Mishra'},
+      {'user_id': '9100001', 'display_name': 'Vinay Mishra'},
       {'user_id': '20202020', 'display_name': 'Other User'},
-      {'user_id': '10121724', 'display_name': 'Vinay Mishra'},
+      {'user_id': '9100001', 'display_name': 'Vinay Mishra'},
     ]);
     expect(
       deduped.map((row) => row['user_id']).toList(),
-      ['10121724', '20202020'],
+      ['9100001', '20202020'],
     );
   });
 
-  test('whitespace-padded duplicates of the same id collapse to one', () {
+  test('leading-zero and whitespace variants of the same id collapse to one',
+      () {
     final deduped = dedupeGiftRecipients(<Map<String, dynamic>>[
-      {'user_id': '10121724', 'display_name': 'Vinay Mishra'},
-      {'user_id': ' 10121724 ', 'display_name': 'Vinay Mishra'},
+      {'user_id': '09100001', 'display_name': 'Vinay Mishra'},
+      {'user_id': ' 9100001 ', 'display_name': 'Vinay Mishra'},
+      {'user_id': '9100001', 'display_name': 'Vinay Mishra'},
     ]);
     expect(deduped.length, 1);
+    expect(giftRecipientIdKey('09100001'), '9100001');
+    expect(giftRecipientIdKey(' 9100001 '), '9100001');
+    expect(giftRecipientIdKey('91000001'), '91000001');
   });
 
   test('different users are kept, in first-seen order', () {
