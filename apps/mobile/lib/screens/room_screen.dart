@@ -3335,6 +3335,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  // ignore: unused_element
+  // Temporarily unbound (Tinni, 2026-12-08): the previous voice
+  // provider's data channel used to call this verified live-gift
+  // handler. The replacement voice provider (next PR) re-binds it to
+  // its own data channel — do not delete it.
   Future<void> _handleLiveGiftEvent(
     Map<String, dynamic> packet, {
     required String senderIdentity,
