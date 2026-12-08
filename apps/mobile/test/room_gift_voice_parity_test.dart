@@ -122,7 +122,7 @@ void main() {
     expect(source, contains("if (event['sender_user_id']?.toString() == widget.state.userId) continue;"));
   });
 
-  test('all voice surfaces use Agora and retain speaker controls', () {
+  test('all voice surfaces default to Agora and retain speaker controls', () {
     final party = File('lib/screens/room_screen.dart').readAsStringSync();
     final direct = File('lib/screens/direct_call_screen.dart').readAsStringSync();
     final game = File('lib/screens/game_room_screen.dart').readAsStringSync();
@@ -132,9 +132,20 @@ void main() {
     expect(party, contains('setSpeakerphoneOn(next)'));
     expect(direct, contains('setSpeakerphoneOn(next)'));
     expect(game, contains('setSpeakerphoneOn(next)'));
-    expect(party, isNot(contains('LiveKitRtcAdapter')));
-    expect(direct, isNot(contains('LiveKitRtcAdapter')));
-    expect(game, isNot(contains('LiveKitRtcAdapter')));
+    // LiveKit (Tinni, 2026-12-08) is side-by-side behind one flag:
+    // every voice surface builds its adapter through the factory,
+    // and the factory defaults to Agora — so default behaviour is
+    // unchanged and Agora is never removed.
+    expect(party, contains('VoiceProviderConfig.createAdapter('));
+    expect(direct, contains('VoiceProviderConfig.createAdapter('));
+    expect(game, contains('VoiceProviderConfig.createAdapter('));
+    final provider =
+        File('lib/infra/voice_provider.dart').readAsStringSync();
+    expect(
+      provider,
+      contains('static VoiceProvider current = VoiceProvider.agora;'),
+    );
+    expect(party, contains('_bindLiveKitEvents('));
   });
 
   test('Agora speaking levels use SDK volume indication', () {

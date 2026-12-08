@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
 import '../infra/backend_api.dart';
-import '../infra/agora_rtc.dart';
+import '../infra/realtime.dart';
+import '../infra/voice_provider.dart';
 import '../ui/tinni_style.dart';
 
 class DirectCallScreen extends StatefulWidget {
@@ -27,7 +28,7 @@ class DirectCallScreen extends StatefulWidget {
 
 class _DirectCallScreenState extends State<DirectCallScreen> {
   Timer? pollTimer;
-  AgoraRtcAdapter? rtc;
+  RtcAdapter? rtc;
   String callState = 'ringing';
   String statusText = 'Ringing…';
   bool micMuted = false;
@@ -92,7 +93,9 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
       return;
     }
     setState(() => joining = true);
-    final adapter = AgoraRtcAdapter(
+    // Voice provider (Tinni, 2026-12-08): Agora is the default;
+    // LiveKit runs only when VoiceProviderConfig is switched.
+    final adapter = VoiceProviderConfig.createAdapter(
       apiBase: Uri.parse(BackendApi.origin),
       channelType: 'call',
       deviceKey: BackendApi.deviceKey ?? '',

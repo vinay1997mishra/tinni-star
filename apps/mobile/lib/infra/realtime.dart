@@ -17,9 +17,23 @@ abstract interface class RtcAdapter {
   Future<void> setMicPublished(bool enabled);
   Future<void> setRemoteAudioEnabled(bool enabled);
 
+  /// Switch the earpiece/speakerphone output. Every real voice
+  /// adapter implements it (Agora and LiveKit alike); the local
+  /// fallback is a no-op.
+  Future<void> setSpeakerphoneOn(bool enabled);
+
+  /// Publish a gift event to the room over the RTC data channel
+  /// (Agora data stream / LiveKit data packet). The Worker feed stays
+  /// the recovery path when delivery fails. Adapters without a data
+  /// channel throw [StateError].
+  Future<void> publishGiftEvent(Map<String, dynamic> event);
+
   /// Re-mint the voice token now (e.g. the user's seat changed, and
   /// the server mints different privileges per seat).
   Future<void> refreshToken();
+
+  /// Release the adapter.
+  void dispose();
 }
 
 class LocalRtcAdapter implements RtcAdapter {
@@ -80,7 +94,16 @@ class LocalRtcAdapter implements RtcAdapter {
   Future<void> setRemoteAudioEnabled(bool enabled) async {}
 
   @override
+  Future<void> setSpeakerphoneOn(bool enabled) async {}
+
+  @override
+  Future<void> publishGiftEvent(Map<String, dynamic> event) async {
+    throw StateError('Local voice mode has no data channel');
+  }
+
+  @override
   Future<void> refreshToken() async {}
 
+  @override
   void dispose() => _speakingLevels.dispose();
 }

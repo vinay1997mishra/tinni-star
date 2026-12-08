@@ -29,6 +29,8 @@ import '../infra/backend_api.dart';
 import '../infra/gift_media_cache.dart';
 import '../infra/live_socket.dart';
 import '../infra/agora_rtc.dart';
+import '../infra/livekit_rtc.dart';
+import '../infra/voice_provider.dart';
 import '../infra/local_message_cache.dart';
 import '../infra/realtime.dart';
 import '../room/seat_layout.dart';
@@ -3306,7 +3308,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         token != null &&
         token.isNotEmpty &&
         BackendApi.origin.isNotEmpty) {
-      candidate = AgoraRtcAdapter(
+      // Voice provider (Tinni, 2026-12-08): Agora is the default;
+      // LiveKit runs only when VoiceProviderConfig is switched.
+      candidate = VoiceProviderConfig.createAdapter(
         apiBase: Uri.parse(BackendApi.origin),
         channelType: 'party',
         deviceKey: BackendApi.deviceKey ?? '',
@@ -3324,6 +3328,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       rtc = candidate;
       if (candidate is AgoraRtcAdapter) {
         _bindAgoraEvents(candidate);
+      } else if (candidate is LiveKitRtcAdapter) {
+        _bindLiveKitEvents(candidate);
       }
       if (!mounted) return;
       setState(() {
@@ -3331,10 +3337,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             ? 'Listening • microphone permission needed'
             : candidate is AgoraRtcAdapter
             ? 'Voice/video connected'
+            : candidate is LiveKitRtcAdapter
+            ? 'LiveKit voice connected'
             : 'Local voice mode';
       });
     } catch (_) {
-      if (candidate is AgoraRtcAdapter) candidate.dispose();
+      if (candidate is AgoraRtcAdapter) {
+        candidate.dispose();
+      } else if (candidate is LiveKitRtcAdapter) {
+        candidate.dispose();
+      }
       // Audit fix 2026-12-06 (§5.2 #14): the local adapter no longer
       // pretends to join — a failed real-voice join leaves voice
       // honestly unavailable instead of a fake "joined" mic.
@@ -3467,10 +3479,32 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     });
   }
 
+  // LiveKit gift + media events (Tinni, 2026-12-08): mirrors
+  // _bindAgoraEvents so a LiveKit room gets the same live gift
+  // playback. Gift packets are verified against the Worker feed in
+  // _handleLiveGiftEvent either way.
+  void _bindLiveKitEvents(LiveKitRtcAdapter adapter) {
+    _unbindAgoraEvents();
+    void refreshMedia() {
+      if (mounted) setState(() {});
+    }
+
+    _rtcMediaListener = refreshMedia;
+    adapter.mediaRevisionListenable.addListener(refreshMedia);
+    _rtcGiftSubscription = adapter.giftEvents.listen((event) {
+      if (event.packet['type'] != 'gift') return;
+      unawaited(
+        _handleLiveGiftEvent(event.packet, senderIdentity: event.senderAccount),
+      );
+    });
+  }
+
   void _unbindAgoraEvents() {
     final adapter = rtc;
     final listener = _rtcMediaListener;
     if (adapter is AgoraRtcAdapter && listener != null) {
+      adapter.mediaRevisionListenable.removeListener(listener);
+    } else if (adapter is LiveKitRtcAdapter && listener != null) {
       adapter.mediaRevisionListenable.removeListener(listener);
     }
     _rtcMediaListener = null;
@@ -3481,7 +3515,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   Future<void> _toggleSpeaker() async {
     final adapter = rtc;
-    if (adapter is! AgoraRtcAdapter) return;
+    if (adapter == null) return;
     final next = !speakerphoneOn;
     try {
       await adapter.setSpeakerphoneOn(next);
@@ -3492,6 +3526,15 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   Future<void> _toggleCamera() async {
     if (mySeat == null) return;
     final adapter = rtc;
+    // LiveKit v1 is audio voice only: the room renders video through
+    // the Agora engine, so there is no LiveKit video surface yet.
+    if (adapter is LiveKitRtcAdapter) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Video is not available on LiveKit yet')),
+      );
+      return;
+    }
     if (adapter is! AgoraRtcAdapter) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -11935,30 +11978,35 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       if (committedEventId.isNotEmpty) {
         _seenGiftEventIds.add(committedEventId);
         final adapter = rtc;
-        if (adapter is AgoraRtcAdapter) {
+        // Both real voice adapters publish the gift event over their
+        // own data channel (Agora data stream / LiveKit data packet);
+        // the committed Worker event feed stays the fallback.
+        if (adapter is AgoraRtcAdapter || adapter is LiveKitRtcAdapter) {
+          final giftPacket = <String, dynamic>{
+            'type': 'gift',
+            'id': committedEventId,
+            'sender_user_id': widget.state.userId,
+            'receiver_user_id': receiverId,
+            'sender_name': widget.state.displayName,
+            'gift_id': giftId,
+            'gift_name': displayGiftName,
+            'coin_cost': sentTotal,
+            'count': sentCount,
+            'video_key': (gift['video_key'] ?? gift['videoKey'] ?? '')
+                .toString(),
+            'glb_key': (gift['glb_key'] ?? gift['glbKey'] ?? '')
+                .toString(),
+            'asset_key': (gift['asset_key'] ?? gift['asset'] ?? '')
+                .toString(),
+          };
+          final publish = adapter is AgoraRtcAdapter
+              ? adapter.publishGiftEvent(giftPacket)
+              : (adapter as LiveKitRtcAdapter).publishGiftEvent(giftPacket);
           unawaited(
-            adapter
-                .publishGiftEvent(<String, dynamic>{
-                  'type': 'gift',
-                  'id': committedEventId,
-                  'sender_user_id': widget.state.userId,
-                  'receiver_user_id': receiverId,
-                  'sender_name': widget.state.displayName,
-                  'gift_id': giftId,
-                  'gift_name': displayGiftName,
-                  'coin_cost': sentTotal,
-                  'count': sentCount,
-                  'video_key': (gift['video_key'] ?? gift['videoKey'] ?? '')
-                      .toString(),
-                  'glb_key': (gift['glb_key'] ?? gift['glbKey'] ?? '')
-                      .toString(),
-                  'asset_key': (gift['asset_key'] ?? gift['asset'] ?? '')
-                      .toString(),
-                })
-                .catchError((_) {
-                  // The committed Worker event feed remains the recovery path if a
-                  // Agora data stream can fail transiently; committed Worker feed is the fallback.
-                }),
+            publish.catchError((_) {
+              // The committed Worker event feed remains the recovery path if a
+              // data channel can fail transiently; committed Worker feed is the fallback.
+            }),
           );
         }
       }
@@ -12904,7 +12952,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           ),
           actions: [
             IconButton(
-              onPressed: rtc is AgoraRtcAdapter ? _toggleSpeaker : null,
+              onPressed:
+                  rtc is AgoraRtcAdapter || rtc is LiveKitRtcAdapter
+                  ? _toggleSpeaker
+                  : null,
               tooltip: speakerphoneOn ? 'Use earpiece' : 'Use speaker',
               icon: TinniGlowIcon(
                 icon: speakerphoneOn
