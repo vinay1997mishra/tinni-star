@@ -1363,12 +1363,19 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       // Charm counter: count every gift once (deduped by event id), even
       // the local user's own sends (the animation is skipped for those,
       // but the charm still counts for the receiver).
+      // Lucky 20% (Mr. Wrong, 2026-12-09 01:05 IST — "20% hi"): the
+      // server sends the counted value as social_value_coins — a Lucky
+      // gift counts only 20% of its total, a normal gift its full
+      // total. Events without it (older servers) fall back to coin
+      // cost x count, unchanged.
       final charmReceiverId = event['receiver_user_id']?.toString() ?? '';
-      final charmCoinCost =
-          int.tryParse(event['coin_cost']?.toString() ?? '') ?? 0;
-      final charmCount = (int.tryParse(event['count']?.toString() ?? '') ?? 1)
-          .clamp(1, 7777);
-      _recordCharm(charmReceiverId, charmCoinCost * charmCount);
+      final charmSocialValue =
+          int.tryParse(event['social_value_coins']?.toString() ?? '');
+      final charmCoinCost = charmSocialValue ??
+          (int.tryParse(event['coin_cost']?.toString() ?? '') ?? 0) *
+              (int.tryParse(event['count']?.toString() ?? '') ?? 1)
+                  .clamp(1, 7777);
+      _recordCharm(charmReceiverId, charmCoinCost);
       // The sender already plays the animation immediately after the
       // successful send response. Do not play the same event twice locally.
       if (event['sender_user_id']?.toString() == widget.state.userId) continue;
@@ -2018,7 +2025,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   /// Records charm for a gift receiver while the Charm counter is ON.
-  /// Charm = the gift's coin cost (1 coin = 1 charm). Only counts gifts
+  /// Charm = the gift's counted value (1 coin = 1 charm). A Lucky gift
+  /// arrives already counted at 20% by the server (social_value_coins);
+  /// a normal gift counts its full coin cost. Only counts gifts
   /// that arrive while the counter is on (live/current-session counter).
   void _recordCharm(String receiverId, int coinCost, {bool coinGift = true}) {
     if (!charmCounterEnabled) return;
