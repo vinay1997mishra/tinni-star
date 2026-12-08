@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app/app_state.dart';
 import '../infra/backend_api.dart';
 import '../infra/realtime.dart';
+import '../infra/livekit_rtc.dart';
 import '../ui/tinni_style.dart';
 
 class DirectCallScreen extends StatefulWidget {
@@ -92,11 +93,12 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
       return;
     }
     setState(() => joining = true);
-    // Voice (Tinni, 2026-12-08): the previous provider was removed;
-    // its replacement lands in the next PR. Until then there is no
-    // real voice connection — the local adapter reports voice as
-    // unavailable.
-    final adapter = LocalRtcAdapter();
+    // Voice (Tinni, 2026-12-08): LiveKit is the only provider.
+    final adapter = LiveKitRtcAdapter(
+      apiBase: Uri.parse(BackendApi.origin),
+      channelType: 'call',
+      deviceKey: BackendApi.deviceKey ?? '',
+    );
     try {
       await adapter.join(
         'call-${widget.callId}',

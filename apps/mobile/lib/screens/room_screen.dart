@@ -9,7 +9,7 @@ import 'package:on_audio_query_pluse/on_audio_query.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svga/flutter_svga.dart';
-
+import 'package:livekit_client/livekit_client.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +28,7 @@ import '../background/room_permission_bridge.dart';
 import '../infra/backend_api.dart';
 import '../infra/gift_media_cache.dart';
 import '../infra/live_socket.dart';
+import '../infra/livekit_rtc.dart';
 import '../infra/local_message_cache.dart';
 import '../infra/realtime.dart';
 import '../room/seat_layout.dart';
@@ -86,10 +87,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   bool muted = true;
   String voiceStatus = 'Connecting…';
   RtcAdapter? rtc;
-  // No live voice-event subscription: the previous voice provider was
-  // removed (Tinni, 2026-12-08) and its replacement lands in the next
-  // PR. Until then the committed Worker event feed (3s poll) is the
-  // only gift path.
+  VoidCallback? _rtcMediaListener;
+  StreamSubscription<RtcGiftEvent>? _rtcGiftSubscription;
   bool cameraPublished = false;
   bool speakerphoneOn = true;
   bool followingRoom = false;
@@ -3039,11 +3038,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
     final savedRoomMode = result['room_mode'] as String;
     if (savedRoomMode != 'live' && cameraPublished) {
-      if (mounted) {
-        setState(() {
-          cameraPublished = false;
-        });
-      }
+      try {
+        await rtc?.setCameraPublished(false);
+        if (mounted) {
+          setState(() {
+            cameraPublished = false;
+          });
+        }
+      } catch (_) {}
     }
     if (!mounted) return;
     setState(() {
@@ -3299,11 +3301,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
 
     final token = widget.state.sessionToken;
-    // Voice (Tinni, 2026-12-08): the previous provider was removed;
-    // its replacement lands in the next PR. Until then there is no
-    // real voice connection — the local adapter reports voice as
-    // unavailable instead of a fake "joined" mic.
-    final RtcAdapter candidate = LocalRtcAdapter();
+    RtcAdapter candidate;
+
+    if (widget.state.backendConnected &&
+        token != null &&
+        token.isNotEmpty &&
+        BackendApi.origin.isNotEmpty) {
+      // Voice (Tinni, 2026-12-08): LiveKit is the only provider.
+      candidate = LiveKitRtcAdapter(
+        apiBase: Uri.parse(BackendApi.origin),
+        channelType: 'party',
+        deviceKey: BackendApi.deviceKey ?? '',
+      );
+    } else {
+      candidate = LocalRtcAdapter();
+    }
 
     try {
       await candidate.join(
@@ -3312,10 +3324,15 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         authToken: token,
       );
       rtc = candidate;
+      if (candidate is LiveKitRtcAdapter) {
+        _bindRtcEvents(candidate);
+      }
       if (!mounted) return;
       setState(() {
         voiceStatus = !voicePermissionGranted
             ? 'Listening • microphone permission needed'
+            : candidate is LiveKitRtcAdapter
+            ? 'Voice/video connected'
             : 'Local voice mode';
       });
     } catch (_) {
@@ -3335,11 +3352,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
-  // Temporarily unbound (Tinni, 2026-12-08): the previous voice
-  // provider's data channel used to call this verified live-gift
-  // handler. The replacement voice provider (next PR) re-binds it to
-  // its own data channel — do not delete it.
-  // ignore: unused_element
   Future<void> _handleLiveGiftEvent(
     Map<String, dynamic> packet, {
     required String senderIdentity,
@@ -3347,7 +3359,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (!mounted || packet['type'] != 'gift') return;
     final eventId = packet['id']?.toString() ?? '';
     if (eventId.isEmpty || _seenGiftEventIds.contains(eventId)) return;
-    // The sender identity is the authenticated Tinni Star user ID.
+    // The LiveKit identity is the authenticated Tinni Star user ID.
     // Do not trust media metadata sent by a client: resolve the event from D1.
     final claimedSender = packet['sender_user_id']?.toString() ?? '';
     if (senderIdentity.isEmpty || claimedSender != senderIdentity) return;
@@ -3441,6 +3453,38 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     });
   }
 
+  // LiveKit gift + media events (Tinni, 2026-12-08): the room gets
+  // the same live gift playback over the LiveKit data channel. Gift
+  // packets are verified against the Worker feed in
+  // _handleLiveGiftEvent either way.
+  void _bindRtcEvents(LiveKitRtcAdapter adapter) {
+    _unbindRtcEvents();
+    void refreshMedia() {
+      if (mounted) setState(() {});
+    }
+
+    _rtcMediaListener = refreshMedia;
+    adapter.mediaRevisionListenable.addListener(refreshMedia);
+    _rtcGiftSubscription = adapter.giftEvents.listen((event) {
+      if (event.packet['type'] != 'gift') return;
+      unawaited(
+        _handleLiveGiftEvent(event.packet, senderIdentity: event.senderAccount),
+      );
+    });
+  }
+
+  void _unbindRtcEvents() {
+    final adapter = rtc;
+    final listener = _rtcMediaListener;
+    if (adapter is LiveKitRtcAdapter && listener != null) {
+      adapter.mediaRevisionListenable.removeListener(listener);
+    }
+    _rtcMediaListener = null;
+    final subscription = _rtcGiftSubscription;
+    _rtcGiftSubscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+  }
+
   Future<void> _toggleSpeaker() async {
     final adapter = rtc;
     if (adapter == null) return;
@@ -3453,12 +3497,26 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   Future<void> _toggleCamera() async {
     if (mySeat == null) return;
-    // No camera until the replacement voice provider lands (next PR):
-    // there is no live room server to publish a camera to.
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Video needs the live room server')),
-    );
+    final adapter = rtc;
+    if (adapter == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Video needs the live room server')),
+      );
+      return;
+    }
+
+    final enable = !cameraPublished;
+    try {
+      await adapter.setCameraPublished(enable);
+      if (!mounted) return;
+      setState(() => cameraPublished = enable);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Camera unavailable: $error')));
+    }
   }
 
   @override
@@ -3502,6 +3560,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     roomChatController.dispose();
     roomChatScrollController.dispose();
     unawaited(roomMusic.dispose());
+    _unbindRtcEvents();
     unawaited(roomForegroundService.stop());
     roomForegroundServiceStarted = false;
     final current = rtc;
@@ -3559,6 +3618,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         // here must not abort the seat-down flow (it also backs the
         // admin "Take Seat" path via _takeSeatDirect).
       }
+    }
+    if (cameraPublished) {
+      await rtc?.setCameraPublished(false);
     }
     if (!mounted) return true;
     setState(() {
@@ -7396,6 +7458,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     try {
       await current?.setMicPublished(false);
     } catch (_) {}
+    try {
+      if (cameraPublished) {
+        await current?.setCameraPublished(false);
+      }
+    } catch (_) {}
+
+    _unbindRtcEvents();
 
     try {
       await current?.leave();
@@ -9213,7 +9282,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final now = DateTime.now();
     // Coalesce: the same gift from the same sender, sent again within
     // 600ms (the other copies of one multi-user batch arriving via the
-    // poll), joins the effect already playing
+    // poll or the LiveKit live feed), joins the effect already playing
     // instead of restarting it. The new receivers' seats start their
     // own flight from the same centre point, so the single gift visibly
     // splits. Existing flights are NOT restarted (giftEffectSequence is
@@ -9533,8 +9602,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final generatedCode = settings is Map
           ? settings['lock_code']?.toString().trim() ?? ''
           : '';
-      if (nextRoomMode != null && nextRoomMode != 'live') {
-        cameraPublished = false;
+      if (nextRoomMode != null && nextRoomMode != 'live' && cameraPublished) {
+        try {
+          await rtc?.setCameraPublished(false);
+          if (mounted) {
+            cameraPublished = false;
+          }
+        } catch (_) {}
       }
       if (!mounted) return result;
       setState(() {
@@ -11858,9 +11932,34 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final committedEventId = result?['event_id']?.toString() ?? '';
       if (committedEventId.isNotEmpty) {
         _seenGiftEventIds.add(committedEventId);
-        // No live data channel until the replacement voice provider
-        // lands (next PR): the committed Worker event feed (3s poll)
-        // is the only gift path for the room.
+        final adapter = rtc;
+        // Both real voice adapters publish the gift event over their
+        // own data channel (LiveKit data packet);
+        // the committed Worker event feed stays the fallback.
+        if (adapter != null) {
+          final giftPacket = <String, dynamic>{
+            'type': 'gift',
+            'id': committedEventId,
+            'sender_user_id': widget.state.userId,
+            'receiver_user_id': receiverId,
+            'sender_name': widget.state.displayName,
+            'gift_id': giftId,
+            'gift_name': displayGiftName,
+            'coin_cost': sentTotal,
+            'count': sentCount,
+            'video_key': (gift['video_key'] ?? gift['videoKey'] ?? '')
+                .toString(),
+            'glb_key': (gift['glb_key'] ?? gift['glbKey'] ?? '').toString(),
+            'asset_key': (gift['asset_key'] ?? gift['asset'] ?? '').toString(),
+          };
+          final publish = adapter.publishGiftEvent(giftPacket);
+          unawaited(
+            publish.catchError((_) {
+              // The committed Worker event feed remains the recovery path if a
+              // data channel can fail transiently; committed Worker feed is the fallback.
+            }),
+          );
+        }
       }
       widget.state.setCoinBalance(remoteBalance);
       final videoKey = (gift['video_key'] ?? gift['videoKey'] ?? '')
@@ -12686,9 +12785,56 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   Widget _videoStage() {
-    // No video until the replacement voice provider lands (next PR):
-    // the previous provider rendered this stage.
-    return const SizedBox.shrink();
+    if (roomMode != 'live') return const SizedBox.shrink();
+    final adapter = rtc;
+    if (adapter is! LiveKitRtcAdapter) return const SizedBox.shrink();
+    return ValueListenableBuilder<List<LiveKitVideoEntry>>(
+      valueListenable: adapter.videoEntriesListenable,
+      builder: (context, entries, _) {
+        if (entries.isEmpty) return const SizedBox.shrink();
+        return SizedBox(
+          height: 180,
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+            scrollDirection: Axis.horizontal,
+            itemCount: entries.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final entry = entries[index];
+              return SizedBox(
+                width: 132,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: ColoredBox(
+                          color: Colors.black,
+                          child: VideoTrackRenderer(
+                            entry.track,
+                            mirrorMode: entry.isLocal
+                                ? VideoViewMirrorMode.mirror
+                                : VideoViewMirrorMode.off,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      entry.isLocal ? 'You' : entry.identity,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
   }
 
   @override

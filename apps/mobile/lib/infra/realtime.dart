@@ -13,16 +13,36 @@ abstract interface class RtcAdapter {
   Future<void> setMicPublished(bool enabled);
   Future<void> setRemoteAudioEnabled(bool enabled);
 
-  /// Switch the earpiece/speakerphone output. Adapters without a real
-  /// voice connection are no-ops.
+  /// Switch the earpiece/speakerphone output. The local fallback is
+  /// a no-op.
   Future<void> setSpeakerphoneOn(bool enabled);
+
+  /// Publish or stop the camera track. Adapters without video throw
+  /// [StateError].
+  Future<void> setCameraPublished(bool enabled);
+
+  /// Publish a gift event to the room over the RTC data channel
+  /// (LiveKit data packet). The Worker feed stays
+  /// the recovery path when delivery fails. Adapters without a data
+  /// channel throw [StateError].
+  Future<void> publishGiftEvent(Map<String, dynamic> event);
 
   /// Re-mint the voice token now (e.g. the user's seat changed, and
   /// the server mints different privileges per seat).
   Future<void> refreshToken();
 
-  /// Release the adapter's resources (listeners, notifiers).
+  /// Release the adapter.
   void dispose();
+}
+
+/// A gift event delivered live over the room's RTC data channel.
+/// The packet is always verified against the Worker feed before it
+/// plays, so an untrusted client cannot fake a gift.
+class RtcGiftEvent {
+  const RtcGiftEvent({required this.packet, required this.senderAccount});
+
+  final Map<String, dynamic> packet;
+  final String senderAccount;
 }
 
 class LocalRtcAdapter implements RtcAdapter {
@@ -80,6 +100,16 @@ class LocalRtcAdapter implements RtcAdapter {
 
   @override
   Future<void> setSpeakerphoneOn(bool enabled) async {}
+
+  @override
+  Future<void> setCameraPublished(bool enabled) async {
+    throw StateError('Local voice mode has no camera');
+  }
+
+  @override
+  Future<void> publishGiftEvent(Map<String, dynamic> event) async {
+    throw StateError('Local voice mode has no data channel');
+  }
 
   @override
   Future<void> refreshToken() async {}
