@@ -82,9 +82,13 @@ void main() {
     expect(screen, contains('state.hasPendingGoogleSignup'));
     expect(screen, contains('state.completeGoogleSignup('));
     // The name Google gave is pre-filled, and the Google account is
-    // shown so a wrong account is spotted before saving.
+    // shown (via the localized login string) so a wrong account is
+    // spotted before saving.
     expect(screen, contains('state.pendingGoogleDisplayName'));
-    expect(screen, contains('Signing up with '));
+    expect(screen, contains("'login_signing_up_with'"));
+    final strings =
+        File('lib/i18n/tinnistar_localization.dart').readAsStringSync();
+    expect(strings, contains('Signing up with {email}'));
     expect(screen, contains('state.pendingGoogleEmail'));
   });
 
