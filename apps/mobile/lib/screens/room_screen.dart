@@ -17,6 +17,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart' as gift_video;
 
+import '../utils/gift_recipients.dart';
 import '../utils/public_user_id.dart';
 import '../utils/room_kick_tracker.dart';
 import '../app/app_state.dart';
@@ -4094,7 +4095,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         final giftOptions = catalog
             .map((gift) => Map<String, dynamic>.from(gift))
             .toList(growable: true);
-        final recipients = <Map<String, dynamic>>[
+        var recipients = <Map<String, dynamic>>[
           ...availableMembers.map((row) => Map<String, dynamic>.from(row)),
         ];
         if (receiverId.trim().isNotEmpty &&
@@ -4118,6 +4119,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             'seat_index': mySeat,
           });
         }
+        // Duplicate recipient (Mr. Wrong, 2026-12-08): the receiver insert
+        // above and the self insert above both add you when the box is
+        // opened for your own ID while you are absent from the members
+        // list — the To: row then showed your name twice. One user
+        // shows once.
+        recipients = dedupeGiftRecipients(recipients);
 
         String giftSelectionKey(Map<String, dynamic> item) {
           final id = item['id']?.toString().trim() ?? '';
