@@ -9,11 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  agora_rtc_engine: ^6.6.4
-  # LiveKit voice (Tinni, 2026-12-08): side-by-side with Agora, never a
-  # replacement. Default provider stays Agora (see
-  # lib/infra/voice_provider.dart); LiveKit only runs when the flag is
-  # switched on. Self-hosted server only — no LiveKit Cloud.
+  # LiveKit voice (Tinni, 2026-12-08): the only voice provider.
+  # Self-hosted server only — no LiveKit Cloud.
   livekit_client: ^2.15.0
   google_sign_in: ^7.2.0
   country_picker: ^2.0.28

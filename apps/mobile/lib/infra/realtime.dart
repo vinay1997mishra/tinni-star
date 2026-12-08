@@ -7,23 +7,22 @@ abstract interface class RtcAdapter {
   bool get publishingMic;
   ValueListenable<Map<String, double>> get speakingLevelsListenable;
 
-  Future<void> join(
-    String roomId,
-    String userId, {
-    String? authToken,
-  });
+  Future<void> join(String roomId, String userId, {String? authToken});
 
   Future<void> leave();
   Future<void> setMicPublished(bool enabled);
   Future<void> setRemoteAudioEnabled(bool enabled);
 
-  /// Switch the earpiece/speakerphone output. Every real voice
-  /// adapter implements it (Agora and LiveKit alike); the local
-  /// fallback is a no-op.
+  /// Switch the earpiece/speakerphone output. The local fallback is
+  /// a no-op.
   Future<void> setSpeakerphoneOn(bool enabled);
 
+  /// Publish or stop the camera track. Adapters without video throw
+  /// [StateError].
+  Future<void> setCameraPublished(bool enabled);
+
   /// Publish a gift event to the room over the RTC data channel
-  /// (Agora data stream / LiveKit data packet). The Worker feed stays
+  /// (LiveKit data packet). The Worker feed stays
   /// the recovery path when delivery fails. Adapters without a data
   /// channel throw [StateError].
   Future<void> publishGiftEvent(Map<String, dynamic> event);
@@ -34,6 +33,16 @@ abstract interface class RtcAdapter {
 
   /// Release the adapter.
   void dispose();
+}
+
+/// A gift event delivered live over the room's RTC data channel.
+/// The packet is always verified against the Worker feed before it
+/// plays, so an untrusted client cannot fake a gift.
+class RtcGiftEvent {
+  const RtcGiftEvent({required this.packet, required this.senderAccount});
+
+  final Map<String, dynamic> packet;
+  final String senderAccount;
 }
 
 class LocalRtcAdapter implements RtcAdapter {
@@ -60,11 +69,7 @@ class LocalRtcAdapter implements RtcAdapter {
   /// [setRemoteAudioEnabled]/[refreshToken] stay no-ops because there
   /// is no remote audio or token to manage.
   @override
-  Future<void> join(
-    String roomId,
-    String userId, {
-    String? authToken,
-  }) async {
+  Future<void> join(String roomId, String userId, {String? authToken}) async {
     if (roomId.isEmpty || userId.isEmpty) {
       _state = RtcConnectionState.failed;
       throw StateError('roomId and userId are required');
@@ -95,6 +100,11 @@ class LocalRtcAdapter implements RtcAdapter {
 
   @override
   Future<void> setSpeakerphoneOn(bool enabled) async {}
+
+  @override
+  Future<void> setCameraPublished(bool enabled) async {
+    throw StateError('Local voice mode has no camera');
+  }
 
   @override
   Future<void> publishGiftEvent(Map<String, dynamic> event) async {

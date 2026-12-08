@@ -1,9 +1,9 @@
-// LiveKit voice side-by-side build lock (Tinni, 2026-12-08).
+// LiveKit voice build lock (Tinni, 2026-12-08).
 //
-// Agora stays the default voice provider. LiveKit runs only when
-// VoiceProviderConfig is switched, talks to the self-hosted server
-// only (no LiveKit Cloud), and mints its token from the Tinni Worker
-// (POST /livekit/token) — the API key/secret never reach the app.
+// LiveKit is the only voice provider. It talks to the self-hosted
+// server only (no LiveKit Cloud), and mints its token from the Tinni
+// Worker (POST /livekit/token) — the API key/secret never reach the
+// app. The previous provider was removed completely.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +12,7 @@ void main() {
   test('LiveKit SDK is a dependency and the adapter fetches Worker tokens', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     expect(pubspec, contains('livekit_client: ^2.15.0'));
-    expect(pubspec, contains('agora_rtc_engine: ^6.6.4'));
+    expect(pubspec, isNot(contains('agora_rtc_engine')));
 
     final adapter = File('lib/infra/livekit_rtc.dart').readAsStringSync();
     expect(adapter, contains("'/livekit/token'"));
@@ -33,21 +33,33 @@ void main() {
     expect(main, contains('LiveKitClient.initialize()'));
   });
 
-  test('voice provider defaults to Agora and switches only via the flag', () {
-    final provider = File('lib/infra/voice_provider.dart').readAsStringSync();
-    expect(
-      provider,
-      contains('static VoiceProvider current = VoiceProvider.agora;'),
-    );
-    expect(provider, contains('LiveKitRtcAdapter('));
-    expect(provider, contains('AgoraRtcAdapter('));
-    expect(provider, contains('createAdapter('));
-  });
+  test(
+    'LiveKit is the only voice provider, nothing of the old one remains',
+    () {
+      expect(File('lib/infra/agora_rtc.dart').existsSync(), isFalse);
+      expect(File('lib/infra/voice_provider.dart').existsSync(), isFalse);
+      final party = File('lib/screens/room_screen.dart').readAsStringSync();
+      final direct = File(
+        'lib/screens/direct_call_screen.dart',
+      ).readAsStringSync();
+      final game = File('lib/screens/game_room_screen.dart').readAsStringSync();
+      expect(party, contains('LiveKitRtcAdapter('));
+      expect(direct, contains('LiveKitRtcAdapter('));
+      expect(game, contains('LiveKitRtcAdapter('));
+      expect(party.toLowerCase(), isNot(contains('agora')));
+      expect(direct.toLowerCase(), isNot(contains('agora')));
+      expect(game.toLowerCase(), isNot(contains('agora')));
+      final adapter = File('lib/infra/livekit_rtc.dart').readAsStringSync();
+      expect(adapter.toLowerCase(), isNot(contains('agora')));
+      final realtime = File('lib/infra/realtime.dart').readAsStringSync();
+      expect(realtime.toLowerCase(), isNot(contains('agora')));
+    },
+  );
 
   test('LiveKit gift events flow through the same verified handler', () {
     final room = File('lib/screens/room_screen.dart').readAsStringSync();
-    expect(room, contains('_bindLiveKitEvents('));
-    expect(room, contains('LiveKit voice connected'));
-    expect(room, contains('Video is not available on LiveKit yet'));
+    expect(room, contains('_bindRtcEvents('));
+    expect(room, contains('Voice/video connected'));
+    expect(room, contains('VideoTrackRenderer('));
   });
 }

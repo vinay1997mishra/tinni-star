@@ -46,20 +46,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
   void initState() {
     super.initState();
     _loadFeeds();
-    callPollTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) {
-        // The 5s poll used to run forever once this tab was visited —
-        // even on other tabs and inside rooms (full-app audit 2026-11-20).
-        // Incoming calls still ring anywhere (this is the app's only
-        // ringer), but only while the app is in the foreground; the
-        // inbox refresh only matters while this tab is showing.
-        final foreground =
-            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-        if (foreground) unawaited(_checkIncomingCall());
-        if (foreground && widget.isActive) unawaited(_refreshInbox());
-      },
-    );
+    callPollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      // The 5s poll used to run forever once this tab was visited —
+      // even on other tabs and inside rooms (full-app audit 2026-11-20).
+      // Incoming calls still ring anywhere (this is the app's only
+      // ringer), but only while the app is in the foreground; the
+      // inbox refresh only matters while this tab is showing.
+      final foreground =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      if (foreground) unawaited(_checkIncomingCall());
+      if (foreground && widget.isActive) unawaited(_refreshInbox());
+    });
     unawaited(_checkIncomingCall());
     unawaited(_refreshInbox());
   }
@@ -73,10 +70,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Future<void> _refreshOpenedTab() async {
-    await Future.wait<void>([
-      _refreshInbox(),
-      _loadFeeds(),
-    ]);
+    await Future.wait<void>([_refreshInbox(), _loadFeeds()]);
   }
 
   @override
@@ -97,7 +91,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Future<void> _openConversation(DirectMessage item) async {
-    await NavGuard.push<void>(context, 
+    await NavGuard.push<void>(
+      context,
       MaterialPageRoute<void>(
         builder: (_) => ConversationScreen(
           state: state,
@@ -135,13 +130,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (callId.isEmpty || call['state']?.toString() != 'ringing') return;
 
     incomingCallOpen = true;
-    final callerName =
-        call['caller_name']?.toString().trim().isNotEmpty == true ? call['caller_name'].toString() : 'User';
+    final callerName = call['caller_name']?.toString().trim().isNotEmpty == true
+        ? call['caller_name'].toString()
+        : 'User';
     // Caller tune (Vinay, 2026-11-21): the ringtone the user picked
     // rings while the incoming call waits. Muted calls never reach
     // here — the server refuses them before any ringing call exists.
     unawaited(_ringtonePlayer.start(state.callRingtoneId));
-    // Ring deadline (Agora audit 2026-11-22): the server expires a
+    // Ring deadline (2026-11-22 audit): the server expires a
     // ringing call after 45s, but this dialog used to wait forever —
     // barrierDismissible: false, no timer, ringtone looping, and
     // incomingCallOpen blocking every later check. The dialog now
@@ -164,27 +160,27 @@ class _MessagesScreenState extends State<MessagesScreen> {
           }
         });
         return AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.call_rounded, color: TinniPalette.gold),
-            SizedBox(width: 8),
-            Text('Incoming call'),
+          title: const Row(
+            children: [
+              Icon(Icons.call_rounded, color: TinniPalette.gold),
+              SizedBox(width: 8),
+              Text('Incoming call'),
+            ],
+          ),
+          content: Text('$callerName is calling you.'),
+          actions: [
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              icon: const Icon(Icons.call_end_rounded),
+              label: const Text('Refuse'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              icon: const Icon(Icons.call_rounded),
+              label: const Text('Accept'),
+            ),
           ],
-        ),
-        content: Text('$callerName is calling you.'),
-        actions: [
-          OutlinedButton.icon(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            icon: const Icon(Icons.call_end_rounded),
-            label: const Text('Refuse'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            icon: const Icon(Icons.call_rounded),
-            label: const Text('Accept'),
-          ),
-        ],
-      );
+        );
       },
     );
     ringTimer?.cancel();
@@ -211,7 +207,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
       return;
     }
     final next = Map<String, dynamic>.from(nextRaw);
-    await NavGuard.push<void>(context, 
+    await NavGuard.push<void>(
+      context,
       MaterialPageRoute<void>(
         builder: (_) => DirectCallScreen(
           state: state,
@@ -239,13 +236,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
   String _preview(List<Map<String, dynamic>> rows, String fallback) {
     if (rows.isEmpty) return fallback;
     final row = rows.first;
-    return row['body']?.toString() ??
-        row['title']?.toString() ??
-        fallback;
+    return row['body']?.toString() ?? row['title']?.toString() ?? fallback;
   }
 
   Future<void> _openOfficial() async {
-    await NavGuard.push<void>(context, 
+    await NavGuard.push<void>(
+      context,
       MaterialPageRoute<void>(
         builder: (_) => _SystemFeedScreen(
           title: 'Tinni Star Official',
@@ -265,9 +261,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
         .map((row) => row['id']?.toString() ?? '')
         .where((id) => id.isNotEmpty)
         .toList(growable: false);
-    if (itemIds.isNotEmpty &&
-        state.backendConnected &&
-        state.isAuthenticated) {
+    if (itemIds.isNotEmpty && state.backendConnected && state.isAuthenticated) {
       final marked = await state.backend.markActivityMessagesRead(
         userId: state.userId,
         itemIds: itemIds,
@@ -277,15 +271,18 @@ class _MessagesScreenState extends State<MessagesScreen> {
         final readIds = itemIds.toSet();
         setState(() {
           activity = activity
-              .map((row) => readIds.contains(row['id']?.toString())
-                  ? <String, dynamic>{...row, 'is_read': true}
-                  : row)
+              .map(
+                (row) => readIds.contains(row['id']?.toString())
+                    ? <String, dynamic>{...row, 'is_read': true}
+                    : row,
+              )
               .toList(growable: false);
         });
       }
     }
     if (!mounted) return;
-    await NavGuard.push<void>(context, 
+    await NavGuard.push<void>(
+      context,
       MaterialPageRoute<void>(
         builder: (_) => _SystemFeedScreen(
           title: 'Activity',
@@ -300,104 +297,102 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Widget _systemFeedPanel() => TinniPanel(
-        padding: EdgeInsets.zero,
-        child: Column(
-          children: [
-            ListTile(
-              leading: Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [TinniStarIconPalette.cyan, TinniStarIconPalette.electricBlue],
+    padding: EdgeInsets.zero,
+    child: Column(
+      children: [
+        ListTile(
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  TinniStarIconPalette.cyan,
+                  TinniStarIconPalette.electricBlue,
+                ],
+              ),
+              border: Border.all(
+                color: TinniStarIconPalette.electricBlue.withValues(alpha: .72),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: TinniStarIconPalette.electricBlue.withValues(
+                    alpha: .22,
                   ),
-                  border: Border.all(
-                    color: TinniStarIconPalette.electricBlue.withValues(alpha: .72),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: TinniStarIconPalette.electricBlue.withValues(alpha: .22),
-                      blurRadius: 12,
-                    ),
-                  ],
+                  blurRadius: 12,
                 ),
-                child: const Icon(
-                  Icons.verified_rounded,
-                  color: Colors.white,
-                  size: 25,
-                ),
-              ),
-              title: const Text(
-                'Tinni Star Official',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-              subtitle: Text(
-                loadingFeeds
-                    ? 'Loading…'
-                    : _preview(
-                        official,
-                        'Official notices and app information',
-                      ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: loadingFeeds ? null : _openOfficial,
+              ],
             ),
-            const Divider(height: 1),
-            ListTile(
-              leading: Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [TinniStarIconPalette.pink, TinniStarIconPalette.violet],
-                  ),
-                  border: Border.all(
-                    color: TinniStarIconPalette.pink.withValues(alpha: .60),
-                  ),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x30FF83D8), blurRadius: 12),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.notifications_active_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
-              ),
-              title: const Text(
-                'Activity',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-              subtitle: Text(
-                loadingFeeds
-                    ? 'Loading…'
-                    : _preview(
-                        activity,
-                        'Gifts, visitors and wallet activity',
-                      ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: _unreadActivityCount > 0
-                  ? Badge(
-                      label: Text(
-                        _unreadActivityCount.clamp(1, 99).toString(),
-                      ),
-                    )
-                  : const Icon(Icons.chevron_right_rounded),
-              onTap: loadingFeeds ? null : _openActivity,
+            child: const Icon(
+              Icons.verified_rounded,
+              color: Colors.white,
+              size: 25,
             ),
-          ],
+          ),
+          title: const Text(
+            'Tinni Star Official',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
+          subtitle: Text(
+            loadingFeeds
+                ? 'Loading…'
+                : _preview(official, 'Official notices and app information'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: loadingFeeds ? null : _openOfficial,
         ),
-      );
+        const Divider(height: 1),
+        ListTile(
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  TinniStarIconPalette.pink,
+                  TinniStarIconPalette.violet,
+                ],
+              ),
+              border: Border.all(
+                color: TinniStarIconPalette.pink.withValues(alpha: .60),
+              ),
+              boxShadow: const [
+                BoxShadow(color: Color(0x30FF83D8), blurRadius: 12),
+              ],
+            ),
+            child: const Icon(
+              Icons.notifications_active_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+          ),
+          title: const Text(
+            'Activity',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
+          subtitle: Text(
+            loadingFeeds
+                ? 'Loading…'
+                : _preview(activity, 'Gifts, visitors and wallet activity'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: _unreadActivityCount > 0
+              ? Badge(label: Text(_unreadActivityCount.clamp(1, 99).toString()))
+              : const Icon(Icons.chevron_right_rounded),
+          onTap: loadingFeeds ? null : _openActivity,
+        ),
+      ],
+    ),
+  );
 
   // Inbox message mute + delete (Vinay, 2026-11-21): long-press a
   // conversation to mute its notifications or delete the whole chat.
@@ -412,9 +407,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
             ListTile(
               key: const Key('inbox-action-mute'),
               leading: Icon(
-                item.muted
-                    ? Icons.volume_up_rounded
-                    : Icons.volume_off_rounded,
+                item.muted ? Icons.volume_up_rounded : Icons.volume_off_rounded,
                 color: TinniPalette.gold,
               ),
               title: Text(item.muted ? 'Unmute' : 'Mute'),
@@ -431,8 +424,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 'Delete chat',
                 style: TextStyle(color: Colors.redAccent),
               ),
-              subtitle:
-                  const Text('Delete all messages with this person'),
+              subtitle: const Text('Delete all messages with this person'),
               onTap: () => Navigator.pop(sheetContext, 'delete'),
             ),
           ],
@@ -489,97 +481,95 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (!mounted) return;
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Conversation could not be deleted'),
-        ),
+        const SnackBar(content: Text('Conversation could not be deleted')),
       );
     }
   }
 
   Widget _conversationTile(DirectMessage item) => Padding(
-        padding: const EdgeInsets.only(bottom: 9),
-        child: TinniPanel(
-          padding: EdgeInsets.zero,
-          child: ListTile(
-            key: Key('message-thread-${item.id}'),
-            leading: Container(
-              width: 48,
-              height: 48,
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [TinniStarIconPalette.violet, TinniStarIconPalette.pink],
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: TinniPalette.gold.withValues(alpha: .2),
-                    blurRadius: 10,
+    padding: const EdgeInsets.only(bottom: 9),
+    child: TinniPanel(
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        key: Key('message-thread-${item.id}'),
+        leading: Container(
+          width: 48,
+          height: 48,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [TinniStarIconPalette.violet, TinniStarIconPalette.pink],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: TinniPalette.gold.withValues(alpha: .2),
+                blurRadius: 10,
+              ),
+            ],
+          ),
+          child: CircleAvatar(
+            backgroundColor: TinniPalette.panel2,
+            backgroundImage: item.avatarKey == null
+                ? null
+                : NetworkImage(
+                    state.backend.fileUrl(item.avatarKey!),
+                    headers: state.backend.fileHeaders,
                   ),
-                ],
-              ),
-              child: CircleAvatar(
-                backgroundColor: TinniPalette.panel2,
-                backgroundImage: item.avatarKey == null
-                    ? null
-                    : NetworkImage(
-                        state.backend.fileUrl(item.avatarKey!),
-                        headers: state.backend.fileHeaders,
-                      ),
-                child: item.avatarKey == null
-                    ? Text(
-                        item.name.isEmpty ? '?' : item.name.substring(0, 1),
-                        style: const TextStyle(
-                          color: TinniPalette.cream,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      )
-                    : null,
-              ),
-            ),
-            title: Text(
-              item.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontWeight: item.unread > 0 ? FontWeight.w900 : FontWeight.w700,
-                color: item.unread > 0 ? TinniPalette.cream : null,
-              ),
-            ),
-            subtitle: Text(
-              item.preview,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontWeight: item.unread > 0 ? FontWeight.w700 : FontWeight.w400,
-              ),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (item.muted)
-                  const Icon(
-                    Icons.volume_off_rounded,
-                    size: 18,
-                    color: TinniPalette.muted,
-                  ),
-                if (item.muted) const SizedBox(width: 6),
-                item.unread > 0
-                    ? Badge(
-                        label: Text(
-                          item.unread > 99 ? '99+' : item.unread.toString(),
-                        ),
-                      )
-                    : const Icon(Icons.chevron_right_rounded),
-              ],
-            ),
-            onTap: () => _openConversation(item),
-            onLongPress: () => _showConversationActions(item),
+            child: item.avatarKey == null
+                ? Text(
+                    item.name.isEmpty ? '?' : item.name.substring(0, 1),
+                    style: const TextStyle(
+                      color: TinniPalette.cream,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  )
+                : null,
           ),
         ),
-      );
+        title: Text(
+          item.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: item.unread > 0 ? FontWeight.w900 : FontWeight.w700,
+            color: item.unread > 0 ? TinniPalette.cream : null,
+          ),
+        ),
+        subtitle: Text(
+          item.preview,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: item.unread > 0 ? FontWeight.w700 : FontWeight.w400,
+          ),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (item.muted)
+              const Icon(
+                Icons.volume_off_rounded,
+                size: 18,
+                color: TinniPalette.muted,
+              ),
+            if (item.muted) const SizedBox(width: 6),
+            item.unread > 0
+                ? Badge(
+                    label: Text(
+                      item.unread > 99 ? '99+' : item.unread.toString(),
+                    ),
+                  )
+                : const Icon(Icons.chevron_right_rounded),
+          ],
+        ),
+        onTap: () => _openConversation(item),
+        onLongPress: () => _showConversationActions(item),
+      ),
+    ),
+  );
 
   Widget _messageList({required bool standalone}) {
     final conversations = List<DirectMessage>.of(state.messages)
@@ -588,15 +578,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
     return TinniBackground(
       child: RefreshIndicator(
         onRefresh: () async {
-          await Future.wait<void>([
-            state.refreshInbox(),
-            _loadFeeds(),
-          ]);
+          await Future.wait<void>([state.refreshInbox(), _loadFeeds()]);
         },
         child: ListView(
-          key: Key(standalone
-              ? 'room-standalone-message-list'
-              : 'embedded-message-list'),
+          key: Key(
+            standalone
+                ? 'room-standalone-message-list'
+                : 'embedded-message-list',
+          ),
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
           children: [
@@ -723,50 +712,46 @@ class _SystemFeedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(title: Text(title)),
-        body: TinniBackground(
-          child: rows.isEmpty
-              ? Center(
-                  child: Text(
-                    emptyText,
-                    style: const TextStyle(color: TinniPalette.muted),
-                  ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: rows.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final row = rows[index];
-                    final date = _date(row['created_at']);
-                    return TinniPanel(
-                      child: ListTile(
-                        leading: TinniGlowIcon(
-                          icon: icon,
-                          size: 17,
-                          boxSize: 34,
-                        ),
-                        title: Text(
-                          row['title']?.toString() ??
-                              row['kind']?.toString() ??
-                              title,
-                          style: const TextStyle(
-                            color: TinniPalette.cream,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        subtitle: Text(
-                          [
-                            row['body']?.toString() ?? '',
-                            if (date.isNotEmpty) date,
-                          ].where((value) => value.isNotEmpty).join('\n'),
-                        ),
-                        isThreeLine: date.isNotEmpty,
+    backgroundColor: Colors.transparent,
+    appBar: AppBar(title: Text(title)),
+    body: TinniBackground(
+      child: rows.isEmpty
+          ? Center(
+              child: Text(
+                emptyText,
+                style: const TextStyle(color: TinniPalette.muted),
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.all(12),
+              itemCount: rows.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final row = rows[index];
+                final date = _date(row['created_at']);
+                return TinniPanel(
+                  child: ListTile(
+                    leading: TinniGlowIcon(icon: icon, size: 17, boxSize: 34),
+                    title: Text(
+                      row['title']?.toString() ??
+                          row['kind']?.toString() ??
+                          title,
+                      style: const TextStyle(
+                        color: TinniPalette.cream,
+                        fontWeight: FontWeight.w800,
                       ),
-                    );
-                  },
-                ),
-        ),
-      );
+                    ),
+                    subtitle: Text(
+                      [
+                        row['body']?.toString() ?? '',
+                        if (date.isNotEmpty) date,
+                      ].where((value) => value.isNotEmpty).join('\n'),
+                    ),
+                    isThreeLine: date.isNotEmpty,
+                  ),
+                );
+              },
+            ),
+    ),
+  );
 }
