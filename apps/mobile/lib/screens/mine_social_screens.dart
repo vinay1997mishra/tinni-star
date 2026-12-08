@@ -2140,7 +2140,8 @@ class _CpScreenState extends State<CpScreen> {
                                           ),
                                         ),
                                         Text(
-                                          'ID ${formatPublicUserId(widget.state.publicId)}',
+                                          // Show the inside ID, not the public ID.
+                                          'ID ${formatPublicUserId(widget.state.userId)}',
                                           style: const TextStyle(
                                             color: TinniPalette.muted,
                                             fontSize: 10,

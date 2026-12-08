@@ -607,12 +607,13 @@ class _PersonalProfileScreenState extends State<PersonalProfileScreen> {
                 children: [
                   ListTile(
                     title: const Text('Tinni Star ID'),
-                    subtitle: Text(formatPublicUserId(widget.state.publicId)),
+                    // Show the inside ID, not the public ID.
+                    subtitle: Text(formatPublicUserId(widget.state.userId)),
                     trailing: IconButton(
                       tooltip: 'Copy ID',
                       onPressed: () async {
                         await Clipboard.setData(
-                          ClipboardData(text: formatPublicUserId(widget.state.publicId)),
+                          ClipboardData(text: formatPublicUserId(widget.state.userId)),
                         );
                         if (!mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(

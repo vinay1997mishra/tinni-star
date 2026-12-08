@@ -38,7 +38,7 @@ void main() {
     expect(notice, isNot(contains("Text('Terms')")));
   });
 
-  test('profile and room UI display eight-digit public IDs', () {
+  test('profile and room UI display the inside ID', () {
     final appState = File('lib/app/app_state.dart').readAsStringSync();
     final profile = File('lib/screens/profile_screen.dart').readAsStringSync();
     final personal = File(
@@ -47,9 +47,12 @@ void main() {
 
     expect(appState, contains("String publicId = '9100001'"));
     expect(appState, contains('String get roomNumber'));
-    expect(appState, contains("row['display_id']"));
-    expect(profile, contains('state.publicId'));
-    expect(personal, contains('widget.state.publicId'));
+    // The room display ID comes from the server's public_id, which
+    // follows the owner's changed ID (Mr. Wrong, 2026-12-08).
+    expect(appState, contains("row['public_id']"));
+    // The profile shows the inside ID, not the public ID.
+    expect(profile, contains('state.userId'));
+    expect(personal, contains('widget.state.userId'));
   });
 
   test('Tinni-style 42-seat grid is non-scroll and chat stays visible', () {
