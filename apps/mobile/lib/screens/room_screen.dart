@@ -9460,6 +9460,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final giftCount = int.tryParse(gift['count']?.toString() ?? '') ?? 1;
     final giftCost = giftCount > 0 ? giftCostTotal ~/ giftCount : giftCostTotal;
     final fullAnimation = giftCost >= 20000 && svgaKey.isNotEmpty;
+    // Big gifts (Mr. Wrong, 2026-12-08): total send value above
+    // 200,000 coins displays BIG (2.0x) — Normal or Lucky, any type.
+    final isBigGift = giftCostTotal > 200000;
     // Dragon gifts (Vinay, 2026-11-22): BIG in the screen centre,
     // wings flapping for 2 seconds, then flying to the receiver's DP.
     final isDragon = _isDragonGift(gift);
@@ -9531,10 +9534,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           // (0.62 -> 0.744), plays once.
                           width: isDragon
                               ? MediaQuery.of(context).size.width * .85
-                              : seatDiameter * .744,
+                              : seatDiameter * (isBigGift ? 1.488 : 0.744),
                           height: isDragon
                               ? MediaQuery.of(context).size.width * .85
-                              : seatDiameter * .744,
+                              : seatDiameter * (isBigGift ? 1.488 : 0.744),
                           child: SVGAEasyPlayer(
                             resUrl: widget.state.backend.fileUrl(svgaKey),
                             loops: isDragon,
@@ -9542,8 +9545,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         )
                       : assetKey.isNotEmpty
                       ? SizedBox(
-                          width: seatDiameter * .62,
-                          height: seatDiameter * .62,
+                          width: seatDiameter * (isBigGift ? 1.24 : 0.62),
+                          height: seatDiameter * (isBigGift ? 1.24 : 0.62),
                           child: GiftMediaPreview(
                             backend: widget.state.backend,
                             videoKey: videoKey,
