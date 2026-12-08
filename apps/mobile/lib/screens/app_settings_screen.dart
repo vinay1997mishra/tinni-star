@@ -8,6 +8,7 @@ import 'legal_policy_screen.dart';
 import 'mine_social_screens.dart';
 import 'call_settings_screen.dart';
 import 'settings_function_screens.dart';
+import 'treasury_screen.dart';
 
 class AppSettingsScreen extends StatelessWidget {
   const AppSettingsScreen({super.key, required this.state});
@@ -120,6 +121,17 @@ class AppSettingsScreen extends StatelessWidget {
                       onTap: () => NavGuard.push(context, 
                         MaterialPageRoute<void>(
                           builder: (_) => BlocklistScreen(state: state),
+                        ),
+                      ),
+                    ),
+                    _row(
+                      context,
+                      key: const Key('setting-treasury'),
+                      icon: Icons.account_balance_rounded,
+                      title: 'Treasury',
+                      onTap: () => NavGuard.push(context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => TreasuryScreen(state: state),
                         ),
                       ),
                     ),
