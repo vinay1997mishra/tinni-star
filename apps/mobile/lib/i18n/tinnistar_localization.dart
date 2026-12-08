@@ -108,6 +108,24 @@ const Map<String, String> _english = <String, String>{
   'request_to_join': 'Request to Join',
   'home': 'Home',
   'trends': 'Trends',
+  'login_subtitle': 'Sign in or create your account',
+  'login_complete_profile': 'Complete your profile to continue',
+  'login_signing_up_with': 'Signing up with {email}',
+  'login_tap_dp': 'Tap to add DP',
+  'login_name': 'Name',
+  'login_dob': 'Date of birth',
+  'login_country': 'Country',
+  'login_choose_country': 'Choose country',
+  'login_male': 'Male',
+  'login_female': 'Female',
+  'login_read_terms': 'Read Terms & Privacy',
+  'login_agree_terms':
+      'I have read and agree to the Terms and Privacy notice, including the Refunds policy.',
+  'login_save_profile': 'Save Profile & Enter Tinni Star',
+  'login_language': 'Language',
+  'login_continue_google': 'Continue with Google',
+  'login_agree_note':
+      'By continuing, you agree to use Tinni Star responsibly.',
 };
 
 const Map<String, String> _hindi = <String, String>{
@@ -167,6 +185,24 @@ const Map<String, String> _hindi = <String, String>{
   'request_to_join': 'जॉइन रिक्वेस्ट भेजें',
   'home': 'होम',
   'trends': 'ट्रेंड्स',
+  'login_subtitle': 'साइन इन करें या अपना अकाउंट बनाएँ',
+  'login_complete_profile': 'जारी रखने के लिए अपनी प्रोफाइल पूरी करें',
+  'login_signing_up_with': '{email} से साइन अप हो रहा है',
+  'login_tap_dp': 'DP जोड़ने के लिए टैप करें',
+  'login_name': 'नाम',
+  'login_dob': 'जन्म तिथि',
+  'login_country': 'देश',
+  'login_choose_country': 'देश चुनें',
+  'login_male': 'पुरुष',
+  'login_female': 'महिला',
+  'login_read_terms': 'नियम और गोपनीयता पढ़ें',
+  'login_agree_terms':
+      'मैंने नियम और गोपनीयता नोटिस पढ़ लिए हैं, जिसमें रिफंड नीति भी शामिल है।',
+  'login_save_profile': 'प्रोफाइल सेव करें और Tinni Star में प्रवेश करें',
+  'login_language': 'भाषा',
+  'login_continue_google': 'Google से जारी रखें',
+  'login_agree_note':
+      'जारी रखकर, आप Tinni Star का जिम्मेदारी से उपयोग करने के लिए सहमत हैं।',
 };
 
 
