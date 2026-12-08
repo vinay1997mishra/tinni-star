@@ -21,6 +21,7 @@ import '../utils/gift_recipients.dart';
 import '../utils/seat_error_message.dart';
 import '../utils/public_user_id.dart';
 import '../utils/room_kick_tracker.dart';
+import '../utils/room_kick_durations.dart';
 import '../app/app_state.dart';
 import '../h5/h5_page.dart';
 import '../background/room_foreground_service.dart';
@@ -883,6 +884,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       // anyway, so a real kick during the gap still shows its dialog
       // instead of being counted as a transient failure.
       unawaited(_reconcileMembershipAfterResume());
+      // The block list can change while this room is in the
+      // background (Block happens from a profile) — refresh it on
+      // return so blocked content hides without re-entering.
+      unawaited(_loadBlockedUserIds());
     }
   }
 
@@ -1284,11 +1289,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // when the poll replaced the list; merging keeps it otherwise).
     // It is identified by its text alone now — its sender is the room
     // owner, not Tinni Star any more (Vinay, 2026-11-23).
+    // Already-shown rows too: a user blocked mid-room must vanish
+    // from the chat on the next poll, not just from new arrivals.
     final current = chat
         .where(
           (row) =>
-              (row['id']?.toString() ?? '').isNotEmpty ||
-              !(row['text'] == 'Welcome to the room 👋'),
+              ((row['id']?.toString() ?? '').isNotEmpty ||
+                      !(row['text'] == 'Welcome to the room 👋')) &&
+                  !_isBlockedUser(row['user_id']?.toString() ?? ''),
         )
         .toList();
     final next = LocalMessageCache.merge(
@@ -5295,7 +5303,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                     title: const Text('Kick'),
                     onTap: () async {
                       Navigator.pop(actionContext);
-                      await _removeRoomMember(userId);
+                      await _showKickDurationPicker(userId, name);
                     },
                   ),
                 if (!isRoomHost && !canModerate)
@@ -6244,6 +6252,76 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         const SnackBar(content: Text('Could not update room follow')),
       );
     }
+  }
+
+  /// Kick popup (Mr. Wrong, 2026-12-08): the seat-card Kick offers
+  /// 2hrs / 24hrs / 7days / Permanent. A timed kick expires on its
+  /// own; Permanent is a room-only block — the user cannot re-enter
+  /// this room until the room Block list unblocks them, and no other
+  /// room is affected.
+  Future<void> _showKickDurationPicker(
+    String targetUserId,
+    String targetName,
+  ) async {
+    final choice = await NavGuard.showPopup<RoomKickDuration>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Kick $targetName?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final option in roomKickDurationOptions)
+              ListTile(
+                title: Text(option.label),
+                subtitle: option.durationMs == null
+                    ? const Text('Blocked from this room until unblocked')
+                    : null,
+                onTap: () => Navigator.pop(dialogContext, option),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    await _kickRoomMemberWithDuration(targetUserId, choice);
+  }
+
+  Future<void> _kickRoomMemberWithDuration(
+    String targetUserId,
+    RoomKickDuration choice,
+  ) async {
+    if (!isRoomAdmin ||
+        targetUserId == widget.state.userId ||
+        targetUserId == widget.room.ownerUserId)
+      return;
+    final ok = await widget.state.backend.kickRoomMember(
+      roomId: widget.room.id,
+      targetUserId: targetUserId,
+      durationMs: choice.durationMs,
+    );
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not remove this member')),
+      );
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          choice.durationMs == null
+              ? 'Member blocked from this room'
+              : 'Member kicked for ${choice.label}',
+        ),
+      ),
+    );
+    await _loadRoomMembers();
   }
 
   Future<void> _removeRoomMember(

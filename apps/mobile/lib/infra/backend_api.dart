@@ -1056,6 +1056,30 @@ class BackendApi {
     return value?['ok'] == true;
   }
 
+  /// Kick a room member for a chosen duration (Mr. Wrong, 2026-12-08):
+  /// POST /room-presence/kick with [durationMs] in milliseconds, or
+  /// null for a Permanent kick. The server records the kick in the
+  /// room's own kick list: a timed kick expires on its own, a
+  /// permanent kick stays until the room Block list unblocks it, and
+  /// neither touches any other room. Returns false when the server
+  /// refuses (not a moderator, owner target, unknown duration).
+  Future<bool> kickRoomMember({
+    required String roomId,
+    required String targetUserId,
+    required int? durationMs,
+  }) async {
+    final value = await _json(
+      'POST',
+      '/room-presence/kick',
+      body: <String, dynamic>{
+        'room_id': roomId,
+        'target_user_id': targetUserId,
+        'duration_ms': durationMs,
+      },
+    );
+    return value?['ok'] == true;
+  }
+
   Future<List<Map<String, dynamic>>> roomBlacklist({
     required String roomId,
   }) async {
@@ -2490,10 +2514,14 @@ class BackendApi {
     );
     final rows = value?['blocked'];
     if (rows is! List) return const <Map<String, dynamic>>[];
-    return rows
-        .whereType<Map>()
-        .map((row) => Map<String, dynamic>.from(row))
-        .toList(growable: false);
+    // The server returns plain user-id strings; map rows may arrive
+    // too. Normalise both shapes so callers always see user_id —
+    // without this the list read back empty and the profile Block
+    // state + the Block list screen never showed a block.
+    return rows.map((row) {
+      if (row is Map) return Map<String, dynamic>.from(row);
+      return <String, dynamic>{'user_id': row.toString()};
+    }).toList(growable: false);
   }
 
   Future<bool> setUserBlocked({
