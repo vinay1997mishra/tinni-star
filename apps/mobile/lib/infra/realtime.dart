@@ -7,19 +7,22 @@ abstract interface class RtcAdapter {
   bool get publishingMic;
   ValueListenable<Map<String, double>> get speakingLevelsListenable;
 
-  Future<void> join(
-    String roomId,
-    String userId, {
-    String? authToken,
-  });
+  Future<void> join(String roomId, String userId, {String? authToken});
 
   Future<void> leave();
   Future<void> setMicPublished(bool enabled);
   Future<void> setRemoteAudioEnabled(bool enabled);
 
+  /// Switch the earpiece/speakerphone output. Adapters without a real
+  /// voice connection are no-ops.
+  Future<void> setSpeakerphoneOn(bool enabled);
+
   /// Re-mint the voice token now (e.g. the user's seat changed, and
   /// the server mints different privileges per seat).
   Future<void> refreshToken();
+
+  /// Release the adapter's resources (listeners, notifiers).
+  void dispose();
 }
 
 class LocalRtcAdapter implements RtcAdapter {
@@ -46,11 +49,7 @@ class LocalRtcAdapter implements RtcAdapter {
   /// [setRemoteAudioEnabled]/[refreshToken] stay no-ops because there
   /// is no remote audio or token to manage.
   @override
-  Future<void> join(
-    String roomId,
-    String userId, {
-    String? authToken,
-  }) async {
+  Future<void> join(String roomId, String userId, {String? authToken}) async {
     if (roomId.isEmpty || userId.isEmpty) {
       _state = RtcConnectionState.failed;
       throw StateError('roomId and userId are required');
@@ -80,7 +79,11 @@ class LocalRtcAdapter implements RtcAdapter {
   Future<void> setRemoteAudioEnabled(bool enabled) async {}
 
   @override
+  Future<void> setSpeakerphoneOn(bool enabled) async {}
+
+  @override
   Future<void> refreshToken() async {}
 
+  @override
   void dispose() => _speakingLevels.dispose();
 }

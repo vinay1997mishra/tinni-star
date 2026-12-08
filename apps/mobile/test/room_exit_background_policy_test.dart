@@ -10,7 +10,10 @@ void main() {
     expect(room, contains('await widget.state.backend.leaveRoom('));
     expect(room, contains('Future<void> _disconnectRoomRuntime()'));
     expect(room, contains('await current?.setMicPublished(false)'));
-    expect(room, contains('await current.setCameraPublished(false)'));
+    // No camera to unpublish any more (Tinni, 2026-12-08): the
+    // previous voice provider was removed, so teardown only resets
+    // the camera flag until the replacement lands.
+    expect(room, contains('cameraPublished = false;'));
     expect(room, contains('await current?.leave()'));
     expect(room, contains('await roomForegroundService.stop()'));
 
@@ -28,8 +31,9 @@ void main() {
       'android/app/src/main/kotlin/com/tinnistar/app/'
       'TinniStarRoomForegroundService.kt',
     ).readAsStringSync();
-    final manifest =
-        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    final manifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
 
     expect(service, contains('return START_NOT_STICKY'));
     expect(service, contains('override fun onTaskRemoved'));
@@ -37,17 +41,21 @@ void main() {
     expect(manifest, contains('android:stopWithTask="true"'));
   });
 
-  test('message push uses notification-only FCM receiver, not room service', () {
-    final manifest =
-        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
-    final messaging = File(
-      'android/app/src/main/kotlin/com/tinnistar/app/'
-      'TinniStarMessagingService.kt',
-    ).readAsStringSync();
+  test(
+    'message push uses notification-only FCM receiver, not room service',
+    () {
+      final manifest = File(
+        'android/app/src/main/AndroidManifest.xml',
+      ).readAsStringSync();
+      final messaging = File(
+        'android/app/src/main/kotlin/com/tinnistar/app/'
+        'TinniStarMessagingService.kt',
+      ).readAsStringSync();
 
-    expect(manifest, contains('com.google.firebase.MESSAGING_EVENT'));
-    expect(messaging, contains('FirebaseMessagingService'));
-    expect(messaging, contains('type"] != "direct_message"'));
-    expect(messaging, contains('NotificationManager'));
-  });
+      expect(manifest, contains('com.google.firebase.MESSAGING_EVENT'));
+      expect(messaging, contains('FirebaseMessagingService'));
+      expect(messaging, contains('type"] != "direct_message"'));
+      expect(messaging, contains('NotificationManager'));
+    },
+  );
 }

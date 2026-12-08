@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
 import '../infra/backend_api.dart';
-import '../infra/agora_rtc.dart';
+import '../infra/realtime.dart';
 import '../ui/tinni_style.dart';
 
 class DirectCallScreen extends StatefulWidget {
@@ -27,7 +27,7 @@ class DirectCallScreen extends StatefulWidget {
 
 class _DirectCallScreenState extends State<DirectCallScreen> {
   Timer? pollTimer;
-  AgoraRtcAdapter? rtc;
+  RtcAdapter? rtc;
   String callState = 'ringing';
   String statusText = 'Ringing…';
   bool micMuted = false;
@@ -92,11 +92,11 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
       return;
     }
     setState(() => joining = true);
-    final adapter = AgoraRtcAdapter(
-      apiBase: Uri.parse(BackendApi.origin),
-      channelType: 'call',
-      deviceKey: BackendApi.deviceKey ?? '',
-    );
+    // Voice (Tinni, 2026-12-08): the previous provider was removed;
+    // its replacement lands in the next PR. Until then there is no
+    // real voice connection — the local adapter reports voice as
+    // unavailable.
+    final adapter = LocalRtcAdapter();
     try {
       await adapter.join(
         'call-${widget.callId}',
@@ -221,88 +221,80 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, result) {
-          if (!didPop) unawaited(_endCall());
-        },
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: TinniBackground(
-            child: SafeArea(
-              child: Column(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, result) {
+      if (!didPop) unawaited(_endCall());
+    },
+    child: Scaffold(
+      backgroundColor: Colors.transparent,
+      body: TinniBackground(
+        child: SafeArea(
+          child: Column(
+            children: [
+              const Spacer(),
+              const TinniGlowIcon(
+                icon: Icons.person_rounded,
+                size: 48,
+                boxSize: 108,
+              ),
+              const SizedBox(height: 18),
+              Text(
+                widget.peerName,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: TinniPalette.cream,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 7),
+              Text(
+                statusText,
+                style: const TextStyle(color: TinniPalette.muted, fontSize: 14),
+              ),
+              const Spacer(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Spacer(),
-                  const TinniGlowIcon(
-                    icon: Icons.person_rounded,
-                    size: 48,
-                    boxSize: 108,
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    widget.peerName,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: TinniPalette.cream,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
+                  IconButton.filledTonal(
+                    tooltip: micMuted ? 'Unmute' : 'Mute',
+                    onPressed: rtc == null ? null : _toggleMic,
+                    icon: Icon(
+                      micMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
                     ),
                   ),
-                  const SizedBox(height: 7),
-                  Text(
-                    statusText,
-                    style: const TextStyle(
-                      color: TinniPalette.muted,
-                      fontSize: 14,
+                  IconButton.filledTonal(
+                    tooltip: speakerphoneOn ? 'Use earpiece' : 'Use speaker',
+                    onPressed: rtc == null ? null : _toggleSpeaker,
+                    icon: Icon(
+                      speakerphoneOn
+                          ? Icons.volume_up_rounded
+                          : Icons.hearing_rounded,
                     ),
                   ),
-                  const Spacer(),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton.filledTonal(
-                        tooltip: micMuted ? 'Unmute' : 'Mute',
-                        onPressed: rtc == null ? null : _toggleMic,
-                        icon: Icon(
-                          micMuted
-                              ? Icons.mic_off_rounded
-                              : Icons.mic_rounded,
-                        ),
+                  const SizedBox(width: 14),
+                  const SizedBox(width: 28),
+                  SizedBox(
+                    width: 66,
+                    height: 66,
+                    child: FilledButton(
+                      onPressed: ending ? null : _endCall,
+                      style: FilledButton.styleFrom(
+                        shape: const CircleBorder(),
+                        padding: EdgeInsets.zero,
+                        backgroundColor: const Color(0xFFE53935),
+                        foregroundColor: Colors.white,
                       ),
-                      IconButton.filledTonal(
-                        tooltip: speakerphoneOn ? 'Use earpiece' : 'Use speaker',
-                        onPressed: rtc == null ? null : _toggleSpeaker,
-                        icon: Icon(
-                          speakerphoneOn
-                              ? Icons.volume_up_rounded
-                              : Icons.hearing_rounded,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      const SizedBox(width: 28),
-                      SizedBox(
-                        width: 66,
-                        height: 66,
-                        child: FilledButton(
-                          onPressed: ending ? null : _endCall,
-                          style: FilledButton.styleFrom(
-                            shape: const CircleBorder(),
-                            padding: EdgeInsets.zero,
-                            backgroundColor: const Color(0xFFE53935),
-                            foregroundColor: Colors.white,
-                          ),
-                          child: const Icon(
-                            Icons.call_end_rounded,
-                            size: 30,
-                          ),
-                        ),
-                      ),
-                    ],
+                      child: const Icon(Icons.call_end_rounded, size: 30),
+                    ),
                   ),
-                  const SizedBox(height: 46),
                 ],
               ),
-            ),
+              const SizedBox(height: 46),
+            ],
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
