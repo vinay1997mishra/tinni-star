@@ -153,6 +153,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   bool _rocketRewardDialogShowing = false;
   final Set<String> knownRoomMembers = <String>{};
   bool memberListInitialized = false;
+  // Global block (Mr. Wrong, 2026-12-08): users I blocked in profile
+  // must not show in this room — no messages, no entry effect, no
+  // gifts. Loaded once on room entry from the same blocked list the
+  // profile screen uses.
+  final Set<String> _blockedUserIds = <String>{};
   // Smooth room (Mr. Wrong, 2026-12-05): last room-settings payload, so
   // the 6s settings poll can skip its setState when nothing changed.
   String _lastRoomSettingsPayload = '';
@@ -455,6 +460,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     unawaited(_loadRoomEffectPreferences());
     unawaited(_connectVoice());
     unawaited(_loadRoomFollow());
+    unawaited(_loadBlockedUserIds());
     unawaited(_loadRoomMembers());
     unawaited(_loadRoomSettings());
     unawaited(_loadRoomControls());
@@ -480,6 +486,27 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       if (appIsActive()) unawaited(_refreshRoomBgm());
     });
   }
+
+  /// Global block list for this room (Mr. Wrong, 2026-12-08): the same
+  /// blocked list the profile screen loads — a user I blocked must not
+  /// show in my room at all.
+  Future<void> _loadBlockedUserIds() async {
+    if (!mounted || !widget.state.backendConnected) return;
+    final rows = await widget.state.backend.blockedUsers(
+      userId: widget.state.userId,
+    );
+    if (!mounted) return;
+    _blockedUserIds
+      ..clear()
+      ..addAll(
+        rows
+            .map((row) => row['user_id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty),
+      );
+  }
+
+  bool _isBlockedUser(String userId) =>
+      userId.isNotEmpty && _blockedUserIds.contains(userId);
 
   Future<void> _loadRoomMembers() async {
     if (!widget.state.backendConnected) return;
@@ -961,6 +988,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   void _showArrivalEffect(Map<String, dynamic> member) {
+    // Global block (Mr. Wrong, 2026-12-08): a blocked user's entry
+    // never shows — no overlay, no VIP banner. Guarding here covers
+    // both the live member_joined event and the 6s members poll.
+    if (_isBlockedUser(member['user_id']?.toString() ?? '')) return;
     arrivalEffectTimer?.cancel();
     if (!mounted) return;
     setState(() => arrivalEffectMember = Map<String, dynamic>.from(member));
@@ -1236,6 +1267,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   /// room messages survive the server keeping only the last 100.
   void _applyRoomMessages(List<Map<String, dynamic>> rows) {
     if (!mounted) return;
+    // Global block (Mr. Wrong, 2026-12-08): a blocked user's messages
+    // never reach the screen — not from the cache, not from the server
+    // poll, not from a live event. Filtering here covers all three,
+    // because every path funnels through this method.
+    rows = rows
+        .where((row) => !_isBlockedUser(row['user_id']?.toString() ?? ''))
+        .toList();
     if (rows.isEmpty &&
         chat.length == 1 &&
         chat.first['text'] == 'Welcome to the room 👋') {
@@ -1309,6 +1347,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         _giftEventCursorId = eventId;
       }
       if (eventId.isEmpty || !_seenGiftEventIds.add(eventId)) continue;
+      // Global block (Mr. Wrong, 2026-12-08): a blocked sender's gift
+      // never plays here — no animation, no banner, no charm count.
+      // The cursor above already advanced and the event is marked
+      // seen, so skipping here never re-fetches it.
+      if (_isBlockedUser(event['sender_user_id']?.toString() ?? '')) continue;
       // Charm counter: count every gift once (deduped by event id), even
       // the local user's own sends (the animation is skipped for those,
       // but the charm still counts for the receiver).
