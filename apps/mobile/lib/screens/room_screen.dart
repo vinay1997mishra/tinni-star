@@ -9,7 +9,7 @@ import 'package:on_audio_query_pluse/on_audio_query.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svga/flutter_svga.dart';
-import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+
 import 'package:image_picker/image_picker.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,7 +28,6 @@ import '../background/room_permission_bridge.dart';
 import '../infra/backend_api.dart';
 import '../infra/gift_media_cache.dart';
 import '../infra/live_socket.dart';
-import '../infra/agora_rtc.dart';
 import '../infra/local_message_cache.dart';
 import '../infra/realtime.dart';
 import '../room/seat_layout.dart';
@@ -87,8 +86,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   bool muted = true;
   String voiceStatus = 'Connecting…';
   RtcAdapter? rtc;
-  VoidCallback? _rtcMediaListener;
-  StreamSubscription<AgoraGiftEvent>? _rtcGiftSubscription;
+  // No live voice-event subscription: the previous voice provider was
+  // removed (Tinni, 2026-12-08) and its replacement lands in the next
+  // PR. Until then the committed Worker event feed (3s poll) is the
+  // only gift path.
   bool cameraPublished = false;
   bool speakerphoneOn = true;
   bool followingRoom = false;
@@ -571,7 +572,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // name and shows the owner's DP — applied here, on every members
     // refresh, so it appears as soon as the owner is known.
     _applyWelcomeOwner();
-    // Seat change (Agora audit 2026-11-22): the server mints
+    // Seat change (2026-11-22 audit): the server mints
     // listener-tier (join-only) tokens for seatless members and full
     // tokens for seated members and the owner, so the token must
     // follow the seat — however the seat was taken (direct tap, or an
@@ -1481,7 +1482,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   ),
                 ),
                 TextButton(
-                  onPressed: () => NavGuard.push(context, 
+                  onPressed: () => NavGuard.push(
+                    context,
                     MaterialPageRoute<void>(
                       builder: (_) => LegalPolicyScreen(state: widget.state),
                     ),
@@ -2018,7 +2020,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     await _loadRoomGiftRanking();
     if (!mounted) return;
     unawaited(
-      NavGuard.push<void>(context, 
+      NavGuard.push<void>(
+        context,
         MaterialPageRoute<void>(
           builder: (_) => RocketRoomPage(
             roomId: widget.room.id,
@@ -2474,8 +2477,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                     } else if (sheetContext.mounted) {
                                       // Tap feedback (2026-12-07): a failed
                                       // unblock used to do nothing at all.
-                                      ScaffoldMessenger.of(sheetContext)
-                                          .showSnackBar(
+                                      ScaffoldMessenger.of(
+                                        sheetContext,
+                                      ).showSnackBar(
                                         const SnackBar(
                                           content: Text(
                                             'Could not unblock this user',
@@ -2512,7 +2516,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   Future<void> _openRoomGiftRanking({String initialPeriod = 'day'}) async {
     if (!mounted) return;
-    await NavGuard.push<void>(context, 
+    await NavGuard.push<void>(
+      context,
       MaterialPageRoute<void>(
         builder: (_) => RoomGiftRankingScreen(
           roomId: widget.room.id,
@@ -3033,15 +3038,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       return;
     }
     final savedRoomMode = result['room_mode'] as String;
-    if (savedRoomMode != 'live' && cameraPublished && rtc is AgoraRtcAdapter) {
-      try {
-        await (rtc as AgoraRtcAdapter).setCameraPublished(false);
-        if (mounted) {
-          setState(() {
-            cameraPublished = false;
-          });
-        }
-      } catch (_) {}
+    if (savedRoomMode != 'live' && cameraPublished) {
+      if (mounted) {
+        setState(() {
+          cameraPublished = false;
+        });
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -3106,7 +3108,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   // ignore: unused_element
   Future<void> _showRoomRules() async {
-    await NavGuard.push<void>(context, 
+    await NavGuard.push<void>(
+      context,
       MaterialPageRoute<void>(
         builder: (_) => LegalPolicyScreen(state: widget.state),
       ),
@@ -3187,9 +3190,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               // Tap feedback (2026-12-07): a short code used to make the
               // submit do nothing at all — tell the user instead.
               ScaffoldMessenger.of(dialogContext).showSnackBar(
-                const SnackBar(
-                  content: Text('Enter the 5-digit room code'),
-                ),
+                const SnackBar(content: Text('Enter the 5-digit room code')),
               );
             }
           },
@@ -3208,9 +3209,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 // Tap feedback (2026-12-07): a short code used to make the
                 // button do nothing at all — tell the user instead.
                 ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  const SnackBar(
-                    content: Text('Enter the 5-digit room code'),
-                  ),
+                  const SnackBar(content: Text('Enter the 5-digit room code')),
                 );
               }
             },
@@ -3300,20 +3299,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
 
     final token = widget.state.sessionToken;
-    RtcAdapter candidate;
-
-    if (widget.state.backendConnected &&
-        token != null &&
-        token.isNotEmpty &&
-        BackendApi.origin.isNotEmpty) {
-      candidate = AgoraRtcAdapter(
-        apiBase: Uri.parse(BackendApi.origin),
-        channelType: 'party',
-        deviceKey: BackendApi.deviceKey ?? '',
-      );
-    } else {
-      candidate = LocalRtcAdapter();
-    }
+    // Voice (Tinni, 2026-12-08): the previous provider was removed;
+    // its replacement lands in the next PR. Until then there is no
+    // real voice connection — the local adapter reports voice as
+    // unavailable instead of a fake "joined" mic.
+    final RtcAdapter candidate = LocalRtcAdapter();
 
     try {
       await candidate.join(
@@ -3322,19 +3312,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         authToken: token,
       );
       rtc = candidate;
-      if (candidate is AgoraRtcAdapter) {
-        _bindAgoraEvents(candidate);
-      }
       if (!mounted) return;
       setState(() {
         voiceStatus = !voicePermissionGranted
             ? 'Listening • microphone permission needed'
-            : candidate is AgoraRtcAdapter
-            ? 'Voice/video connected'
             : 'Local voice mode';
       });
     } catch (_) {
-      if (candidate is AgoraRtcAdapter) candidate.dispose();
+      candidate.dispose();
       // Audit fix 2026-12-06 (§5.2 #14): the local adapter no longer
       // pretends to join — a failed real-voice join leaves voice
       // honestly unavailable instead of a fake "joined" mic.
@@ -3350,6 +3335,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  // Temporarily unbound (Tinni, 2026-12-08): the previous voice
+  // provider's data channel used to call this verified live-gift
+  // handler. The replacement voice provider (next PR) re-binds it to
+  // its own data channel — do not delete it.
+  // ignore: unused_element
   Future<void> _handleLiveGiftEvent(
     Map<String, dynamic> packet, {
     required String senderIdentity,
@@ -3357,7 +3347,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (!mounted || packet['type'] != 'gift') return;
     final eventId = packet['id']?.toString() ?? '';
     if (eventId.isEmpty || _seenGiftEventIds.contains(eventId)) return;
-    // Agora account identity is the authenticated Tinni Star user ID.
+    // The sender identity is the authenticated Tinni Star user ID.
     // Do not trust media metadata sent by a client: resolve the event from D1.
     final claimedSender = packet['sender_user_id']?.toString() ?? '';
     if (senderIdentity.isEmpty || claimedSender != senderIdentity) return;
@@ -3451,37 +3441,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     });
   }
 
-  void _bindAgoraEvents(AgoraRtcAdapter adapter) {
-    _unbindAgoraEvents();
-    void refreshMedia() {
-      if (mounted) setState(() {});
-    }
-
-    _rtcMediaListener = refreshMedia;
-    adapter.mediaRevisionListenable.addListener(refreshMedia);
-    _rtcGiftSubscription = adapter.giftEvents.listen((event) {
-      if (event.packet['type'] != 'gift') return;
-      unawaited(
-        _handleLiveGiftEvent(event.packet, senderIdentity: event.senderAccount),
-      );
-    });
-  }
-
-  void _unbindAgoraEvents() {
-    final adapter = rtc;
-    final listener = _rtcMediaListener;
-    if (adapter is AgoraRtcAdapter && listener != null) {
-      adapter.mediaRevisionListenable.removeListener(listener);
-    }
-    _rtcMediaListener = null;
-    final subscription = _rtcGiftSubscription;
-    _rtcGiftSubscription = null;
-    if (subscription != null) unawaited(subscription.cancel());
-  }
-
   Future<void> _toggleSpeaker() async {
     final adapter = rtc;
-    if (adapter is! AgoraRtcAdapter) return;
+    if (adapter == null) return;
     final next = !speakerphoneOn;
     try {
       await adapter.setSpeakerphoneOn(next);
@@ -3491,26 +3453,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   Future<void> _toggleCamera() async {
     if (mySeat == null) return;
-    final adapter = rtc;
-    if (adapter is! AgoraRtcAdapter) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Video needs the live room server')),
-      );
-      return;
-    }
-
-    final enable = !cameraPublished;
-    try {
-      await adapter.setCameraPublished(enable);
-      if (!mounted) return;
-      setState(() => cameraPublished = enable);
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Camera unavailable: $error')));
-    }
+    // No camera until the replacement voice provider lands (next PR):
+    // there is no live room server to publish a camera to.
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Video needs the live room server')),
+    );
   }
 
   @override
@@ -3554,18 +3502,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     roomChatController.dispose();
     roomChatScrollController.dispose();
     unawaited(roomMusic.dispose());
-    _unbindAgoraEvents();
     unawaited(roomForegroundService.stop());
     roomForegroundServiceStarted = false;
     final current = rtc;
     if (current != null) {
       unawaited(
         current.leave().whenComplete(() {
-          if (current is AgoraRtcAdapter) {
-            current.dispose();
-          } else if (current is LocalRtcAdapter) {
-            current.dispose();
-          }
+          current.dispose();
         }),
       );
     }
@@ -3616,9 +3559,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         // here must not abort the seat-down flow (it also backs the
         // admin "Take Seat" path via _takeSeatDirect).
       }
-    }
-    if (cameraPublished && rtc is AgoraRtcAdapter) {
-      await (rtc as AgoraRtcAdapter).setCameraPublished(false);
     }
     if (!mounted) return true;
     setState(() {
@@ -4963,7 +4903,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (userId.isEmpty) return;
     if (userId == widget.state.userId) {
       if (!mounted) return;
-      await NavGuard.push<void>(context, 
+      await NavGuard.push<void>(
+        context,
         MaterialPageRoute<void>(
           builder: (_) =>
               PublicProfileScreen(state: widget.state, userId: userId),
@@ -5119,7 +5060,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
     void openFullProfile(String target) {
       if (target.isEmpty) return;
-      NavGuard.push<void>(context, 
+      NavGuard.push<void>(
+        context,
         MaterialPageRoute<void>(
           builder: (_) =>
               PublicProfileScreen(state: widget.state, userId: target),
@@ -5716,7 +5658,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                     child: OutlinedButton.icon(
                                       onPressed: () {
                                         Navigator.pop(sheetContext);
-                                        NavGuard.push<void>(context, 
+                                        NavGuard.push<void>(
+                                          context,
                                           MaterialPageRoute<void>(
                                             builder: (_) => ConversationScreen(
                                               state: widget.state,
@@ -6020,9 +5963,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             unawaited(widget.state.clearOwnedRoomCache());
           }
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(seatTakeErrorMessage(error, seat)),
-            ),
+            SnackBar(content: Text(seatTakeErrorMessage(error, seat))),
           );
         }
         return false;
@@ -7041,8 +6982,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                         // Tap feedback (2026-12-07): a failed
                                         // unblock used to do nothing at all.
                                         if (sheetContext.mounted) {
-                                          ScaffoldMessenger.of(sheetContext)
-                                              .showSnackBar(
+                                          ScaffoldMessenger.of(
+                                            sheetContext,
+                                          ).showSnackBar(
                                             const SnackBar(
                                               content: Text(
                                                 'Could not unblock this user',
@@ -7454,22 +7396,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     try {
       await current?.setMicPublished(false);
     } catch (_) {}
-    try {
-      if (cameraPublished && current is AgoraRtcAdapter) {
-        await current.setCameraPublished(false);
-      }
-    } catch (_) {}
-
-    _unbindAgoraEvents();
 
     try {
       await current?.leave();
     } catch (_) {}
-    if (current is AgoraRtcAdapter) {
-      current.dispose();
-    } else if (current is LocalRtcAdapter) {
-      current.dispose();
-    }
+    current?.dispose();
 
     cameraPublished = false;
 
@@ -7533,8 +7464,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   /// I was kicked out of the room: my membership row is gone, so the
   /// member list keeps failing. Stop my voice and leave the channel
-  /// first (same teardown as leaving on purpose — the worker's LiveKit
-  /// remove call cannot do this: voice is Agora), then tell the user
+  /// first (same teardown as leaving on purpose — the worker's
+  /// remove call cannot stop local voice), then tell the user
   /// and exit. Any dismissal of the dialog exits the room.
   Future<void> _handleKickedFromRoom() async {
     if (_leavingRoom) return;
@@ -7626,7 +7557,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       },
     );
 
-    await NavGuard.push<void>(context, 
+    await NavGuard.push<void>(
+      context,
       MaterialPageRoute<void>(builder: (_) => HomeShell(state: widget.state)),
     );
     if (mounted) {
@@ -9281,7 +9213,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final now = DateTime.now();
     // Coalesce: the same gift from the same sender, sent again within
     // 600ms (the other copies of one multi-user batch arriving via the
-    // poll or the Agora live feed), joins the effect already playing
+    // poll), joins the effect already playing
     // instead of restarting it. The new receivers' seats start their
     // own flight from the same centre point, so the single gift visibly
     // splits. Existing flights are NOT restarted (giftEffectSequence is
@@ -9601,16 +9533,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final generatedCode = settings is Map
           ? settings['lock_code']?.toString().trim() ?? ''
           : '';
-      if (nextRoomMode != null &&
-          nextRoomMode != 'live' &&
-          cameraPublished &&
-          rtc is AgoraRtcAdapter) {
-        try {
-          await (rtc as AgoraRtcAdapter).setCameraPublished(false);
-          if (mounted) {
-            cameraPublished = false;
-          }
-        } catch (_) {}
+      if (nextRoomMode != null && nextRoomMode != 'live') {
+        cameraPublished = false;
       }
       if (!mounted) return result;
       setState(() {
@@ -11934,33 +11858,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final committedEventId = result?['event_id']?.toString() ?? '';
       if (committedEventId.isNotEmpty) {
         _seenGiftEventIds.add(committedEventId);
-        final adapter = rtc;
-        if (adapter is AgoraRtcAdapter) {
-          unawaited(
-            adapter
-                .publishGiftEvent(<String, dynamic>{
-                  'type': 'gift',
-                  'id': committedEventId,
-                  'sender_user_id': widget.state.userId,
-                  'receiver_user_id': receiverId,
-                  'sender_name': widget.state.displayName,
-                  'gift_id': giftId,
-                  'gift_name': displayGiftName,
-                  'coin_cost': sentTotal,
-                  'count': sentCount,
-                  'video_key': (gift['video_key'] ?? gift['videoKey'] ?? '')
-                      .toString(),
-                  'glb_key': (gift['glb_key'] ?? gift['glbKey'] ?? '')
-                      .toString(),
-                  'asset_key': (gift['asset_key'] ?? gift['asset'] ?? '')
-                      .toString(),
-                })
-                .catchError((_) {
-                  // The committed Worker event feed remains the recovery path if a
-                  // Agora data stream can fail transiently; committed Worker feed is the fallback.
-                }),
-          );
-        }
+        // No live data channel until the replacement voice provider
+        // lands (next PR): the committed Worker event feed (3s poll)
+        // is the only gift path for the room.
       }
       widget.state.setCoinBalance(remoteBalance);
       final videoKey = (gift['video_key'] ?? gift['videoKey'] ?? '')
@@ -12278,7 +12178,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final name = member['display_name']?.toString().trim() ?? '';
       if (name.isEmpty) continue;
       // Search by the inside ID, not the public ID.
-      final publicId = member['user_id']?.toString() ?? member['public_id']?.toString() ?? '';
+      final publicId =
+          member['user_id']?.toString() ??
+          member['public_id']?.toString() ??
+          '';
       if (q.isNotEmpty &&
           !name.toLowerCase().contains(q) &&
           !publicId.toLowerCase().contains(q)) {
@@ -12673,7 +12576,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   Future<void> _openRoomInbox() async {
     await widget.state.refreshInbox();
     if (!mounted) return;
-    await NavGuard.push<void>(context, 
+    await NavGuard.push<void>(
+      context,
       MaterialPageRoute<void>(
         builder: (_) => MessagesScreen(state: widget.state, standalone: true),
       ),
@@ -12782,67 +12686,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   Widget _videoStage() {
-    if (roomMode != 'live') return const SizedBox.shrink();
-    final adapter = rtc;
-    final engine = adapter is AgoraRtcAdapter ? adapter.engine : null;
-    if (adapter is! AgoraRtcAdapter || engine == null) {
-      return const SizedBox.shrink();
-    }
-    final entries = <MapEntry<String, int>>[];
-    if (adapter.publishingCamera) {
-      entries.add(const MapEntry<String, int>('You', 0));
-    }
-    for (final uid in adapter.remoteVideoUids) {
-      entries.add(MapEntry<String, int>(adapter.accountForUid(uid), uid));
-    }
-    if (entries.isEmpty) return const SizedBox.shrink();
-
-    return SizedBox(
-      height: 180,
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-        scrollDirection: Axis.horizontal,
-        itemCount: entries.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 10),
-        itemBuilder: (context, index) {
-          final entry = entries[index];
-          final controller = entry.value == 0
-              ? VideoViewController(
-                  rtcEngine: engine,
-                  canvas: VideoCanvas(uid: 0),
-                )
-              : VideoViewController.remote(
-                  rtcEngine: engine,
-                  canvas: VideoCanvas(uid: entry.value),
-                  connection: adapter.connection,
-                );
-          return SizedBox(
-            width: 132,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: ColoredBox(
-                      color: Colors.black,
-                      child: AgoraVideoView(controller: controller),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  entry.key,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+    // No video until the replacement voice provider lands (next PR):
+    // the previous provider rendered this stage.
+    return const SizedBox.shrink();
   }
 
   @override
@@ -12904,7 +12750,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           ),
           actions: [
             IconButton(
-              onPressed: rtc is AgoraRtcAdapter ? _toggleSpeaker : null,
+              onPressed: rtc == null ? null : _toggleSpeaker,
               tooltip: speakerphoneOn ? 'Use earpiece' : 'Use speaker',
               icon: TinniGlowIcon(
                 icon: speakerphoneOn
@@ -14382,16 +14228,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                     backend: widget.state.backend,
                                     videoKey:
                                         _giftComboGifts!.first['video_key']
-                                                ?.toString() ??
-                                            '',
+                                            ?.toString() ??
+                                        '',
                                     assetKey:
                                         _giftComboGifts!.first['asset_key']
-                                                ?.toString() ??
-                                            '',
+                                            ?.toString() ??
+                                        '',
                                     glbKey:
                                         _giftComboGifts!.first['glb_key']
-                                                ?.toString() ??
-                                            '',
+                                            ?.toString() ??
+                                        '',
                                     fit: BoxFit.contain,
                                   ),
                                 ),
@@ -14520,16 +14366,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                     backend: widget.state.backend,
                                     videoKey:
                                         activeGiftEffect?['video_key']
-                                                ?.toString() ??
-                                            '',
+                                            ?.toString() ??
+                                        '',
                                     assetKey:
                                         activeGiftEffect?['asset_key']
-                                                ?.toString() ??
-                                            '',
+                                            ?.toString() ??
+                                        '',
                                     glbKey:
                                         activeGiftEffect?['glb_key']
-                                                ?.toString() ??
-                                            '',
+                                            ?.toString() ??
+                                        '',
                                     fit: BoxFit.contain,
                                   ),
                                 ),

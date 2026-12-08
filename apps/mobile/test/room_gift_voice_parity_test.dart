@@ -8,23 +8,31 @@ void main() {
     final source = File('lib/screens/room_screen.dart').readAsStringSync();
 
     final sendStart = source.indexOf('Future<void> _sendGift() async');
-    final sendEnd =
-        source.indexOf('Future<void> _sendInlineMessage', sendStart);
+    final sendEnd = source.indexOf(
+      'Future<void> _sendInlineMessage',
+      sendStart,
+    );
     expect(sendStart, greaterThanOrEqualTo(0));
     expect(sendEnd, greaterThan(sendStart));
     final sendBlock = source.substring(sendStart, sendEnd);
     expect(sendBlock, contains("await _sendGiftToSeatUser('')"));
     expect(sendBlock, isNot(contains('_chooseGiftReceiver')));
 
-    final pickerStart =
-        source.indexOf('Future<void> _sendGiftToSeatUser(String receiverId)');
-    final pickerEnd =
-        source.indexOf('Future<void> _showSeatMemberProfile', pickerStart);
+    final pickerStart = source.indexOf(
+      'Future<void> _sendGiftToSeatUser(String receiverId)',
+    );
+    final pickerEnd = source.indexOf(
+      'Future<void> _showSeatMemberProfile',
+      pickerStart,
+    );
     expect(pickerStart, greaterThanOrEqualTo(0));
     expect(pickerEnd, greaterThan(pickerStart));
     final picker = source.substring(pickerStart, pickerEnd);
 
-    expect(picker, contains("final selectedReceiverIds = receiverId.trim().isEmpty"));
+    expect(
+      picker,
+      contains("final selectedReceiverIds = receiverId.trim().isEmpty"),
+    );
     expect(picker, contains("for (final category in const ["));
     expect(picker, contains("Key('room-gift-category-' + category)"));
     expect(picker, contains('for (final person in recipients)'));
@@ -33,22 +41,35 @@ void main() {
     expect(picker, contains("fetchedMembers = widget.state.backendConnected"));
     expect(
       picker,
-      contains("await widget.state.backend.roomMembers(roomId: widget.room.id)"),
+      contains(
+        "await widget.state.backend.roomMembers(roomId: widget.room.id)",
+      ),
       reason: 'Gift Box must fetch the live member list from the server',
     );
     expect(picker, contains("'avatar_key': widget.state.avatarKey"));
     expect(
       picker,
       contains("MediaQuery.sizeOf(sheetContext).height * .58"),
-      reason: 'Gift Box panel should be shorter to leave more room for the room',
+      reason:
+          'Gift Box panel should be shorter to leave more room for the room',
     );
     expect(picker, contains('height: 79,'));
     expect(picker, contains('crossAxisCount: 5'));
     expect(picker, contains('crossAxisSpacing: 2'));
     expect(picker, contains('mainAxisSpacing: 5'));
     expect(picker, contains('childAspectRatio: .72'));
-    expect(picker, contains('width: 36,\n                                                  height: 36,'));
-    expect(picker, contains('fontSize: 9,\n                                          height: 1.05,'));
+    expect(
+      picker,
+      contains(
+        'width: 36,\n                                                  height: 36,',
+      ),
+    );
+    expect(
+      picker,
+      contains(
+        'fontSize: 9,\n                                          height: 1.05,',
+      ),
+    );
 
     final categoryRow = picker.indexOf("for (final category in const [");
     final recipientRow = picker.indexOf('for (final person in recipients)');
@@ -68,7 +89,6 @@ void main() {
     expect(source, contains('top: -(compactSeats ? 9.0 : 12.0)'));
   });
 
-
   test('room gift events are polled and played once for remote members', () {
     final source = File('lib/screens/room_screen.dart').readAsStringSync();
     final backend = File('lib/infra/backend_api.dart').readAsStringSync();
@@ -76,77 +96,96 @@ void main() {
     expect(backend, contains('/gift-events?after='));
     expect(backend, contains('eventId ='));
     expect(source, contains('unawaited(_loadRoomGiftEvents())'));
-    expect(source, contains('event[\'sender_user_id\']?.toString() == widget.state.userId'));
+    expect(
+      source,
+      contains('event[\'sender_user_id\']?.toString() == widget.state.userId'),
+    );
     expect(source, contains('_seenGiftEventIds.add(eventId)'));
     expect(source, contains('_giftPlaybackQueue'));
     expect(source, contains('senderName: senderName'));
     expect(source, contains('required String videoKey'));
   });
 
-  test('gift events use Agora reliable room-wide data delivery', () {
-    final rtc = File('lib/infra/agora_rtc.dart').readAsStringSync();
+  test('gift events arrive only via the Worker feed poll, no data channel', () {
+    // The previous voice provider (and its data channel) was removed
+    // (Tinni, 2026-12-08); its replacement lands in the next PR.
+    // Until then the committed Worker event feed (3s poll) is the
+    // only gift path — no live data-channel publish exists.
     final room = File('lib/screens/room_screen.dart').readAsStringSync();
-    expect(rtc, contains('publishGiftEvent('));
-    expect(rtc, contains('ordered: true'));
-    expect(rtc, contains('sendStreamMessage('));
-    expect(room, contains('_rtcGiftSubscription'));
+    expect(File('lib/infra/agora_rtc.dart').existsSync(), isFalse);
+    expect(room, isNot(contains('publishGiftEvent(')));
+    expect(room, isNot(contains('_rtcGiftSubscription')));
     expect(room, contains('_handleLiveGiftEvent('));
-    expect(room, contains('senderIdentity: event.senderAccount'));
     expect(room, contains('eventId: eventId'));
-    expect(room, contains("candidate['sender_user_id']?.toString() == senderIdentity"));
+    expect(
+      room,
+      contains("candidate['sender_user_id']?.toString() == senderIdentity"),
+    );
   });
 
-  test('gift sender sees their own gift immediately without duplicate polling playback', () {
-    final source = File('lib/screens/room_screen.dart').readAsStringSync();
-    final sendStart = source.indexOf('Future<bool> _sendGiftByDefinition');
-    final sendEnd = source.indexOf('Future<void> ', sendStart + 20);
-    final sendFlow = source.substring(sendStart, sendEnd);
-    expect(sendFlow, contains('_seenGiftEventIds.add(committedEventId)'));
-    expect(
-      sendFlow,
-      contains(
-        'await _playGiftVideo(\n            displayGift,\n            receiverId: receiverId,\n            videoKey: videoKey,\n          );',
-      ),
-    );
-    expect(
-      sendFlow,
-      contains(
-        'await _playGiftGlb(\n            displayGift,\n            receiverId: receiverId,\n            glbKey: glbKey,\n          );',
-      ),
-    );
-    expect(
-      sendFlow,
-      contains('_playGiftEffect(\n            displayGift,\n            receiverId: receiverId,\n            senderId: widget.state.userId,\n          );'),
-    );
-    expect(sendFlow, contains('sendRoomMessage('));
-    expect(source, contains("if (event['sender_user_id']?.toString() == widget.state.userId) continue;"));
-  });
+  test(
+    'gift sender sees their own gift immediately without duplicate polling playback',
+    () {
+      final source = File('lib/screens/room_screen.dart').readAsStringSync();
+      final sendStart = source.indexOf('Future<bool> _sendGiftByDefinition');
+      final sendEnd = source.indexOf('Future<void> ', sendStart + 20);
+      final sendFlow = source.substring(sendStart, sendEnd);
+      expect(sendFlow, contains('_seenGiftEventIds.add(committedEventId)'));
+      expect(
+        sendFlow,
+        contains(
+          'await _playGiftVideo(\n            displayGift,\n            receiverId: receiverId,\n            videoKey: videoKey,\n          );',
+        ),
+      );
+      expect(
+        sendFlow,
+        contains(
+          'await _playGiftGlb(\n            displayGift,\n            receiverId: receiverId,\n            glbKey: glbKey,\n          );',
+        ),
+      );
+      expect(
+        sendFlow,
+        contains(
+          '_playGiftEffect(\n            displayGift,\n            receiverId: receiverId,\n            senderId: widget.state.userId,\n          );',
+        ),
+      );
+      expect(sendFlow, contains('sendRoomMessage('));
+      expect(
+        source,
+        contains(
+          "if (event['sender_user_id']?.toString() == widget.state.userId) continue;",
+        ),
+      );
+    },
+  );
 
-  test('all voice surfaces use Agora and retain speaker controls', () {
-    final party = File('lib/screens/room_screen.dart').readAsStringSync();
-    final direct = File('lib/screens/direct_call_screen.dart').readAsStringSync();
-    final game = File('lib/screens/game_room_screen.dart').readAsStringSync();
-    expect(party, contains("channelType: 'party'"));
-    expect(direct, contains("channelType: 'call'"));
-    expect(game, contains("channelType: 'game'"));
-    expect(party, contains('setSpeakerphoneOn(next)'));
-    expect(direct, contains('setSpeakerphoneOn(next)'));
-    expect(game, contains('setSpeakerphoneOn(next)'));
-    expect(party, isNot(contains('LiveKitRtcAdapter')));
-    expect(direct, isNot(contains('LiveKitRtcAdapter')));
-    expect(game, isNot(contains('LiveKitRtcAdapter')));
-  });
-
-  test('Agora speaking levels use SDK volume indication', () {
-    final source = File('lib/infra/agora_rtc.dart').readAsStringSync();
-    expect(source, contains('enableAudioVolumeIndication('));
-    expect(source, contains('interval: 200'));
-    expect(source, contains('smooth: 3'));
-    expect(source, contains('reportVad: true'));
-    expect(source, contains('onAudioVolumeIndication'));
-    expect(source, contains('(speaker.volume ?? 0) / 255.0'));
-    expect(source, contains('speakingLevelsListenable'));
-  });
+  test(
+    'all voice surfaces use the local fallback and retain speaker controls',
+    () {
+      // The previous voice provider was removed (Tinni, 2026-12-08);
+      // its replacement lands in the next PR. Until then every voice
+      // surface builds the local adapter, which reports voice as
+      // unavailable instead of a fake "joined" mic — and no file in
+      // the app mentions the previous provider any more.
+      final party = File('lib/screens/room_screen.dart').readAsStringSync();
+      final direct = File(
+        'lib/screens/direct_call_screen.dart',
+      ).readAsStringSync();
+      final game = File('lib/screens/game_room_screen.dart').readAsStringSync();
+      expect(party, contains('LocalRtcAdapter()'));
+      expect(direct, contains('LocalRtcAdapter()'));
+      expect(game, contains('LocalRtcAdapter()'));
+      expect(party, contains('setSpeakerphoneOn(next)'));
+      expect(direct, contains('setSpeakerphoneOn(next)'));
+      expect(game, contains('setSpeakerphoneOn(next)'));
+      expect(party.toLowerCase(), isNot(contains('agora')));
+      expect(direct.toLowerCase(), isNot(contains('agora')));
+      expect(game.toLowerCase(), isNot(contains('agora')));
+      expect(File('lib/infra/agora_rtc.dart').existsSync(), isFalse);
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      expect(pubspec, isNot(contains('agora_rtc_engine')));
+    },
+  );
 
   test('glass gift send shows the 3D image flying, not the emoji', () {
     // Glass gifts (Vinay, 2026-11-22): when a gift is sent, the thing
@@ -230,14 +269,17 @@ void main() {
     // The sender's win snackbar replaces the plain "sent" snackbar.
     expect(send, contains('Lucky win! You won \$luckyWinCoins coins'));
 
-    // The win banner helper exists and is wired into both receiver
-    // paths (the 3s poll and the Agora live event), so every member
-    // sees the win when the gift plays.
+    // The win banner helper exists and is wired into the receiver
+    // path (the 3s poll), so every member sees the win when the
+    // gift plays.
     expect(room, contains('void _showLuckyWinAnnouncement('));
     expect(room, contains("event['lucky_win_coins']"));
     expect(room, contains('won \$winCoins coins on a Lucky \$giftName'));
     expect(room, contains('_showLuckyWinAnnouncement(\n          event,'));
-    expect(room, contains('_showLuckyWinAnnouncement(\n        verifiedEvent,'));
+    expect(
+      room,
+      contains('_showLuckyWinAnnouncement(\n        verifiedEvent,'),
+    );
 
     // A Lucky DM gift wins too — the sender sees the win snackbar.
     final dm = File('lib/screens/conversation_screen.dart').readAsStringSync();
