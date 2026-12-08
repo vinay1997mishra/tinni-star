@@ -533,6 +533,39 @@ class BackendApi {
         returnErrorBody: true,
       );
 
+  // Owner Treasury (Tinni Star, 2026-12-08). Owner-only: the server
+  // checks the signed-in app user's email against OWNER_EMAIL and
+  // returns 403 for everyone else. Send coins from the Treasury to
+  // a user wallet, withdraw coins from a user wallet back into the
+  // Treasury, and list the send/withdraw history.
+  Future<Map<String, dynamic>?> treasuryOverview() => _json(
+    'GET',
+    '/api/app/treasury',
+    returnErrorBody: true,
+  );
+
+  Future<Map<String, dynamic>?> treasurySend({
+    required String userId,
+    required String walletType,
+    required int amount,
+  }) => _json(
+    'POST',
+    '/api/app/treasury/send',
+    body: {'user_id': userId, 'wallet_type': walletType, 'amount': amount},
+    returnErrorBody: true,
+  );
+
+  Future<Map<String, dynamic>?> treasuryWithdraw({
+    required String userId,
+    required String walletType,
+    required int amount,
+  }) => _json(
+    'POST',
+    '/api/app/treasury/withdraw',
+    body: {'user_id': userId, 'wallet_type': walletType, 'amount': amount},
+    returnErrorBody: true,
+  );
+
   Future<Map<String, dynamic>?> roomLuckyPouch({required String roomId}) =>
       _json('GET', '/api/rooms/${Uri.encodeComponent(roomId)}/lucky-pouch');
 
