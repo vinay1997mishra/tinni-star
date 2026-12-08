@@ -389,7 +389,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             const SizedBox(height: 3),
                             VipShowIdText(
-                              text: 'ID: ${formatPublicUserId(state.publicId)}',
+                              // Show the inside ID, not the public ID.
+                              text: 'ID: ${formatPublicUserId(state.userId)}',
                               vipLevel: state.vipIsActive ? state.vipLevel : 0,
                               style: const TextStyle(
                                 color: TinniPalette.muted,

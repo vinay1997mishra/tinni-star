@@ -2,9 +2,11 @@ import 'package:tinnistar/utils/public_user_id.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('legacy seven-digit public IDs display as eight digits without data migration', () {
-    expect(formatPublicUserId('1000001'), '01000001');
-    expect(formatPublicUserId('9100001'), '09100001');
+  test('seven-digit IDs show as they are, never zero-padded', () {
+    // Mr. Wrong, 2026-12-08: "Andar ki id jaisi hi dikhni chahiye" —
+    // the inside ID shows exactly as it is, no leading zero added.
+    expect(formatPublicUserId('1000001'), '1000001');
+    expect(formatPublicUserId('9100001'), '9100001');
   });
 
   test('new eight-digit public IDs remain unchanged', () {
@@ -27,7 +29,7 @@ void main() {
     expect(formatPublicUserId('12a34'), '—');
   });
 
-  test('hidden IDs stay hidden and internal IDs do not leak into UI', () {
+  test('hidden IDs stay hidden and non-numeric values do not leak into UI', () {
     expect(formatPublicUserId('Hidden'), 'Hidden');
     expect(formatPublicUserId('db-internal-user-uuid'), '—');
     expect(formatPublicUserId(null), '—');

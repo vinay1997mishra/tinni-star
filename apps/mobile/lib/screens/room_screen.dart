@@ -18,6 +18,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart' as gift_video;
 
 import '../utils/gift_recipients.dart';
+import '../utils/seat_error_message.dart';
 import '../utils/public_user_id.dart';
 import '../utils/room_kick_tracker.dart';
 import '../app/app_state.dart';
@@ -6010,15 +6011,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       if (result?['ok'] != true) {
         if (mounted) {
           final error = result?['error']?.toString() ?? '';
+          // The server throws plain sentences ("Seat is locked",
+          // "Room not found", ...), never the short codes, so map the
+          // real error to the message instead of the generic fallback.
+          if (error == 'Room not found') {
+            // The room is gone on the server: drop the stale cached
+            // owned room so it cannot resurrect as a ghost room.
+            unawaited(widget.state.clearOwnedRoomCache());
+          }
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(
-                error == 'seat_request_required'
-                    ? 'This seat needs the owner’s approval — send a seat request from the seat menu.'
-                    : error == 'seat_locked'
-                    ? 'This seat is locked.'
-                    : 'Seat is not available',
-              ),
+              content: Text(seatTakeErrorMessage(error, seat)),
             ),
           );
         }
@@ -6698,8 +6701,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   ? eligible
                   : eligible
                         .where((member) {
+                          // Search by the inside ID, not the public ID.
                           final publicId = formatPublicUserId(
-                            member['public_id'],
+                            member['user_id'] ?? member['public_id'],
                           );
                           final name = member['display_name']?.toString() ?? '';
                           final q = query.toLowerCase();
@@ -12270,7 +12274,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       if (id.isEmpty || id == widget.state.userId) continue;
       final name = member['display_name']?.toString().trim() ?? '';
       if (name.isEmpty) continue;
-      final publicId = member['public_id']?.toString() ?? '';
+      // Search by the inside ID, not the public ID.
+      final publicId = member['user_id']?.toString() ?? member['public_id']?.toString() ?? '';
       if (q.isNotEmpty &&
           !name.toLowerCase().contains(q) &&
           !publicId.toLowerCase().contains(q)) {

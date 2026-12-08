@@ -1808,13 +1808,27 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  Future<void> _clearOwnedRoomCache() async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(_ownedRoomCacheKey);
+  }
+
+  /// Drops the locally cached owned room. Used when the server no longer
+  /// lists that room, so a stale cache cannot resurrect a ghost room the
+  /// user can enter but never use (every seat/action fails "Room not found").
+  Future<void> clearOwnedRoomCache() => _clearOwnedRoomCache();
+
   Future<void> _replaceRoomsFromRemote(List<Map<String, dynamic>> rows) async {
     final cachedOwnedRoom = await _readOwnedRoomCache();
     final byId = <String, RoomSummary>{};
     for (final row in rows) {
       final room = RoomSummary(
         id: row['id']?.toString() ?? '',
-        displayId: row['display_id']?.toString(),
+        // The server returns the room's public_id (rowToRoom), never
+        // display_id. public_id follows the owner's changed ID, so the
+        // room ID stays the same as the owner ID after an Owner Panel
+        // ID change (Mr. Wrong, 2026-12-08).
+        displayId: row['public_id']?.toString(),
         name: row['name']?.toString() ?? 'Room',
         ownerName: row['owner_name']?.toString() ?? '',
         ownerUserId: row['owner_user_id']?.toString() ?? '',
@@ -1833,7 +1847,11 @@ class AppState extends ChangeNotifier {
     }
     final hasOwnedRoom = byId.values.any((room) => room.ownerUserId == userId);
     if (!hasOwnedRoom && cachedOwnedRoom != null) {
-      byId[cachedOwnedRoom.id] = cachedOwnedRoom;
+      // The server list is valid and the owned room is genuinely gone,
+      // so do NOT re-insert the stale cache: that created a ghost room
+      // the user could enter but never use (every seat failed
+      // "Room not found"). Drop the cache instead.
+      await _clearOwnedRoomCache();
     }
     rooms
       ..clear()
@@ -1908,7 +1926,7 @@ class AppState extends ChangeNotifier {
         int.tryParse(result?['online']?.toString() ?? '');
     final room = RoomSummary(
       id: roomId,
-      displayId: result?['display_id']?.toString() ?? publicId,
+      displayId: result?['public_id']?.toString() ?? publicId,
       name: resolvedName?.isNotEmpty == true ? resolvedName! : cleanName,
       ownerName: displayName,
       ownerUserId: userId,

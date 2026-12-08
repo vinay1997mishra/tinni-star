@@ -209,8 +209,10 @@ void main() {
     expect(tap, contains('if (mySeat != null && mySeat != seat) {'));
     expect(tap, contains('final left = await _leaveMySeat();'));
     expect(tap, contains('await _takeSeatDirect(seat);'));
-    // The server's 409 still surfaces as 'This seat is locked.'
-    expect(source, contains("error == 'seat_locked'"));
+    // The server's 409 still surfaces as 'This seat is locked.' — via
+    // seatTakeErrorMessage, which maps both 'seat_locked' and the plain
+    // sentence 'Seat is locked' (see seat_error_message_test.dart).
+    expect(source, contains('seatTakeErrorMessage(error, seat)'));
   });
 
   test('the old endpoints stay on the backend', () {
