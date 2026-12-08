@@ -91,11 +91,15 @@ class TinniStarMessagingService : FirebaseMessagingService() {
         // notification for a known push type and drops the rest.
         if (message.data["type"] != "direct_message" &&
             message.data["type"] != "incoming_call" &&
-            message.data["type"] != "missed_call") return
+            message.data["type"] != "missed_call" &&
+            message.data["type"] != "treasury_coins_received" &&
+            message.data["type"] != "treasury_coins_withdrawn") return
         when (message.data["type"]) {
             "direct_message" -> showDirectMessage(message)
             "incoming_call" -> showIncomingCall(message)
             "missed_call" -> showMissedCall(message)
+            "treasury_coins_received", "treasury_coins_withdrawn" ->
+                showTreasuryCoins(message)
             else -> return
         }
     }
@@ -237,6 +241,36 @@ class TinniStarMessagingService : FirebaseMessagingService() {
         } else {
             (callerUserId + "missed_call").hashCode().absoluteValue
         }
+        getSystemService(NotificationManager::class.java)
+            .notify(stableId, notification)
+    }
+
+    // Owner Panel Treasury send/withdraw: the Worker already pushed
+    // the moment the coins moved, so this only posts the short
+    // notice. Tapping it opens the app and Dart refreshes the
+    // wallet at once (tinnistar_app _maybeOpenNotification).
+    private fun showTreasuryCoins(message: RemoteMessage) {
+        ensureChannel(this)
+
+        val type = message.data["type"]?.trim().orEmpty()
+        val amount = message.data["amount"]?.trim().orEmpty()
+        val body = if (type == "treasury_coins_withdrawn") {
+            if (amount.isNotEmpty()) "$amount coins withdrawn" else "Coins withdrawn"
+        } else {
+            if (amount.isNotEmpty()) "You received $amount coins" else "Coins received"
+        }
+
+        val notification = notificationBuilder(CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_def_app_icon)
+            .setContentTitle("Tinni Star")
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(launchIntent(type, emptyMap()))
+            .build()
+
+        // One stable id per treasury direction: a second send replaces
+        // the first notice instead of stacking a tray full of them.
+        val stableId = ("treasury_" + type).hashCode().absoluteValue
         getSystemService(NotificationManager::class.java)
             .notify(stableId, notification)
     }

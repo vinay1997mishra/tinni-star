@@ -54,10 +54,18 @@ class _TinniStarAppState extends State<TinniStarApp> {
   /// inbox (DirectMessage.id = peer user id) with the raw sender id as
   /// the fallback name. Calls are handled by MessagesScreen's incoming
   /// call poller instead, so incoming_call / missed_call do nothing.
+  /// Treasury pushes (Owner Panel send/withdraw) open no screen: the
+  /// coins already landed, so the wallet is refreshed at once and the
+  /// Normal wallet shows the new balance immediately.
   void _maybeOpenNotification() {
     if (!state.isAuthenticated) return;
     final open = messagePush.takePendingNotificationOpen();
     if (open == null) return;
+    if (open['type'] == 'treasury_coins_received' ||
+        open['type'] == 'treasury_coins_withdrawn') {
+      unawaited(state.refreshWallet());
+      return;
+    }
     if (open['type'] != 'direct_message') return;
     final senderId = open['tinnistar_sender_user_id']?.trim() ?? '';
     if (senderId.isEmpty) return;
