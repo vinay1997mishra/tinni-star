@@ -1111,6 +1111,17 @@ class AppState extends ChangeNotifier {
       userRole = wallet['role']?.toString() ?? userRole;
       vipLevel = int.tryParse(wallet['vip_level']?.toString() ?? '') ?? vipLevel;
     }
+    // Role wallets (Owner Panel Tag/Position): the Coin Seller /
+    // Merchant tab shows only while the position tag exists, and
+    // never both at once — the server deletes the conflicting tag
+    // on switch, so the tag list is the source of truth. When no
+    // role tag exists the user is back to the Normal wallet only.
+    // A failed tags read leaves the current role untouched.
+    final tagsValue = await backend.userTags(userId: userId);
+    final tags = tagsValue?['tags'];
+    if (tags is List) {
+      userRole = _roleFromTags(tags);
+    }
     final rows = value?['ledger'];
     if (rows is List) {
       walletLedger
@@ -1122,6 +1133,24 @@ class AppState extends ChangeNotifier {
         );
     }
     if (notify) notifyListeners();
+  }
+
+  // Coin Seller / Merchant position from the Owner Panel tags.
+  // Tag names are normalized the same way the Worker does
+  // ("Coin Seller" -> coinseller, "Merchant" / "marchant" ->
+  // merchant). The first role tag wins — the server lists tags
+  // newest first and never keeps both role tags at once — so the
+  // two role tabs can never show together. Anything else is a
+  // plain user with the Normal wallet only.
+  String _roleFromTags(List tags) {
+    for (final tag in tags.whereType<Map>()) {
+      final name = (tag['name']?.toString() ?? '')
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+      if (name == 'coinseller') return 'coin_seller';
+      if (name == 'merchant' || name == 'marchant') return 'merchant';
+    }
+    return 'user';
   }
 
   void _applyWeeklySignInStatus(Map<String, dynamic>? value) {

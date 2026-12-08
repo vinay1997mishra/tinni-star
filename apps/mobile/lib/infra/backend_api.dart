@@ -1518,6 +1518,17 @@ class BackendApi {
   Future<Map<String, dynamic>?> wallet({required String userId}) =>
       _json('GET', '/api/wallet/$userId');
 
+  /// Owner Panel Tag/Position list for one user (Coin Seller /
+  /// Merchant / none). The server deletes the conflicting tag on
+  /// switch, so this list is the source of truth for the role-gated
+  /// wallet tab in refreshWallet.
+  Future<Map<String, dynamic>?> userTags({required String userId}) =>
+      _json(
+        'GET',
+        '/app-user/tags?user_id=${Uri.encodeQueryComponent(userId)}',
+        returnErrorBody: true,
+      );
+
   Future<List<Map<String, dynamic>>> gameRooms({required String userId}) async {
     final value = await _json(
       'GET',
