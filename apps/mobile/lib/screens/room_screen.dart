@@ -14580,6 +14580,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         height: 60,
                         child: H5WebView(
                           page: H5Page.roomEventsBanners,
+                          horizontalGestures: true,
                           state: widget.state,
                           queryParams: const <String, String>{'app': 'tinni'},
                           onEventBannersMessage: _handleEventBannersMessage,
