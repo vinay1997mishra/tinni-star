@@ -13944,9 +13944,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                     children: [
                                       if (_rulesBannerVisible)
                                         Card(
-                                          key: const Key(
-                                            'official-announcement',
-                                          ),
+                                          key: const Key('official-announcement'),
                                           color: const Color(0xFF2A1F12),
                                           child: Padding(
                                             padding: const EdgeInsets.all(10),
