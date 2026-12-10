@@ -4169,6 +4169,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             ? <String>{}
             : <String>{receiverId};
         final selectedGiftIds = <String>{};
+        // Insufficient-balance message (2026-12-10, retest 2): a SnackBar
+        // is hidden behind this modal sheet, so the message must also
+        // show inline in the sheet itself, above the Send button.
+        String? sheetError;
         final giftOptions = catalog
             .map((gift) => Map<String, dynamic>.from(gift))
             .toList(growable: true);
@@ -4392,6 +4396,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                             // Select All (Vinay, 2026-11-21): one tap selects
                             // every seat user's DP, including yourself.
                             // Tapping again clears the selection.
+                            sheetError = null;
                             if (allRecipientsSelected) {
                               selectedReceiverIds.clear();
                             } else {
@@ -4441,6 +4446,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                               return InkWell(
                                 borderRadius: BorderRadius.circular(12),
                                 onTap: () => setSheetState(() {
+                                  sheetError = null;
                                   if (chosen) {
                                     selectedReceiverIds.remove(id);
                                   } else {
@@ -4601,6 +4607,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                     unawaited(_downloadTouchedGift(item));
                                   }
                                   setSheetState(() {
+                                    sheetError = null;
                                     if (chosen) {
                                       selectedGiftIds.remove(id);
                                     } else {
@@ -4837,6 +4844,27 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
+                                  // Inline insufficient-balance message
+                                  // (2026-12-10, retest 2): a SnackBar is
+                                  // hidden behind this modal sheet, so the
+                                  // message shows here, in the sheet.
+                                  if (sheetError != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        sheetError!,
+                                        key: const Key(
+                                          'room-gift-balance-error',
+                                        ),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Color(0xFFFF8A80),
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
@@ -4854,16 +4882,24 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                         // say so in the sheet instead of
                                         // closing it silently — with 0
                                         // coins the sheet used to just
-                                        // close with no message.
+                                        // close with no message. The inline
+                                        // message is the one the user sees
+                                        // (a SnackBar hides behind this
+                                        // modal sheet); the SnackBar stays
+                                        // as a fallback for after the
+                                        // sheet closes.
                                         if (totalCoins >
                                             widget.state.coins) {
+                                          final message =
+                                              'Not enough coins — need $totalCoins, you have ${widget.state.coins}.';
+                                          setSheetState(
+                                            () => sheetError = message,
+                                          );
                                           ScaffoldMessenger.of(
                                             sheetContext,
                                           ).showSnackBar(
                                             SnackBar(
-                                              content: Text(
-                                                'Not enough coins — need $totalCoins, you have ${widget.state.coins}.',
-                                              ),
+                                              content: Text(message),
                                             ),
                                           );
                                           return;
@@ -15815,60 +15851,51 @@ class _RoomThemeStoreSheetState extends State<_RoomThemeStoreSheet> {
               ],
             ),
             const SizedBox(height: 10),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _roomThemeStoreItems.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                childAspectRatio: .78,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-              ),
-              itemBuilder: (_, index) {
-                final theme = _roomThemeStoreItems[index];
-                return _themeCard(
-                  name: theme.name,
-                  priceLabel: theme.price == 0 ? null : '${theme.price}/7 days',
-                  colors: theme.colors,
-                  selected: _s.roomThemeId == theme.id,
-                  onTap: () => _previewTheme(theme),
-                );
-              },
+            // Retest 2 (2026-12-10, F8): a shrinkWrap GridView inside
+            // this ListView (inside a DraggableScrollableSheet) laid
+            // out at zero height, so the picker showed no themes at
+            // all. Plain Rows in a Column always lay out.
+            ..._themeGridRows(
+              _roomThemeStoreItems
+                  .map(
+                    (theme) => _themeCard(
+                      name: theme.name,
+                      priceLabel: theme.price == 0
+                          ? null
+                          : '${theme.price}/7 days',
+                      colors: theme.colors,
+                      selected: _s.roomThemeId == theme.id,
+                      onTap: () => _previewTheme(theme),
+                    ),
+                  )
+                  .toList(growable: false),
             ),
           ] else ...[
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: 4,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                childAspectRatio: .78,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-              ),
-              itemBuilder: (_, index) {
-                const frames = [
-                  ('Storm', [Color(0xFF0F2A6B), Color(0xFF7FD4E8)]),
-                  ('Blaze', [Color(0xFF6B0F0F), Color(0xFFFF7A1A)]),
-                  ('Tide', [Color(0xFF0A3D5E), Color(0xFF2E9E9E)]),
-                  ('diwali cover fr…', [Color(0xFF4A1A6B), Color(0xFFFFD76A)]),
-                ];
-                final frame = frames[index];
-                return _themeCard(
-                  name: frame.$1,
-                  priceLabel: 'Unlock event',
-                  colors: frame.$2,
-                  selected: false,
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('This cover frame unlocks from an event'),
-                      ),
-                    );
-                  },
-                );
-              },
+            ..._themeGridRows(
+              const [
+                ('Storm', [Color(0xFF0F2A6B), Color(0xFF7FD4E8)]),
+                ('Blaze', [Color(0xFF6B0F0F), Color(0xFFFF7A1A)]),
+                ('Tide', [Color(0xFF0A3D5E), Color(0xFF2E9E9E)]),
+                ('diwali cover fr…', [Color(0xFF4A1A6B), Color(0xFFFFD76A)]),
+              ]
+                  .map(
+                    (frame) => _themeCard(
+                      name: frame.$1,
+                      priceLabel: 'Unlock event',
+                      colors: frame.$2,
+                      selected: false,
+                      onTap: () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'This cover frame unlocks from an event',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  )
+                  .toList(growable: false),
             ),
           ],
           const SizedBox(height: 14),
@@ -15892,6 +15919,32 @@ class _RoomThemeStoreSheetState extends State<_RoomThemeStoreSheet> {
         ],
       ),
     );
+  }
+
+  /// Two-across rows for the theme/frame cards (retest 2, F8): a
+  /// shrinkWrap GridView inside this sheet's ListView laid out at zero
+  /// height, so the picker showed no themes. Plain Rows always lay out.
+  List<Widget> _themeGridRows(List<Widget> cards) {
+    final rows = <Widget>[];
+    for (var i = 0; i < cards.length; i += 2) {
+      final second = i + 1 < cards.length ? cards[i + 1] : null;
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: cards[i]),
+            const SizedBox(width: 10),
+            Expanded(
+              child: second ?? const SizedBox.shrink(),
+            ),
+          ],
+        ),
+      );
+      if (i + 2 < cards.length) {
+        rows.add(const SizedBox(height: 10));
+      }
+    }
+    return rows;
   }
 
   Widget _tabPill({
