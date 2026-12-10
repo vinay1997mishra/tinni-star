@@ -854,6 +854,11 @@ class _RoomsHomeState extends State<_RoomsHome> {
   Timer? _bannerAutoSlideTimer;
   int _currentBannerPage = 0;
 
+  // H5 banner carousel (party-banners.html, 2026-12-10): true once the
+  // H5 page fails to load after its retries — the native carousel
+  // below comes back as the fallback, so Party never loses banners.
+  bool _partyBannersH5Failed = false;
+
   // Top Family pill avatars: the leaders of the top families, loaded once
   // with the party tab (Vinay, 2026-11-23).
   List<Map<String, dynamic>> _topFamilies = const [];
@@ -1075,6 +1080,51 @@ class _RoomsHomeState extends State<_RoomsHome> {
     }
   }
 
+  // H5 banner carousel taps (party-banners.html posts on the DvxBanners
+  // JS channel, 2026-12-10): same targets as the native carousel it
+  // replaces — welcome / official / rankings / discover / room / URL.
+  void _handleBannersMessage(Map<String, dynamic> msg) {
+    if (!mounted) return;
+    final action = (msg['action'] ?? '').toString();
+    if (action == 'openUrl') {
+      final rawUrl = (msg['url'] ?? '').toString().trim();
+      final uri = Uri.tryParse(rawUrl);
+      if (uri != null &&
+          uri.scheme.toLowerCase() == 'https' &&
+          uri.host.isNotEmpty) {
+        unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
+      }
+      return;
+    }
+    if (action != 'open') return;
+    final target = (msg['target'] ?? '').toString();
+    switch (target) {
+      case 'welcome':
+        _openWelcomePage();
+      case 'official':
+        _openOfficialInfoPage();
+      case 'rankings':
+        final initialTab =
+            int.tryParse((msg['initialTab'] ?? '1').toString()) ?? 1;
+        _openRankings(context, initialTab: initialTab);
+      case 'discover':
+        widget.onSelect(1);
+      case 'room':
+        final roomId = (msg['roomId'] ?? '').toString().trim();
+        if (roomId.isEmpty) return;
+        for (final room in state.rooms) {
+          if (room.id == roomId ||
+              formatPublicUserId(room.roomNumber) ==
+                  formatPublicUserId(roomId)) {
+            _openRoom(room);
+            return;
+          }
+        }
+      default:
+        break;
+    }
+  }
+
   // The followed-rooms endpoint is the source of truth for this section.
   // Do not intersect it with the live room list: that list intentionally omits
   // offline rooms, which previously made followed rooms disappear from Mine.
@@ -1281,6 +1331,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
                 child: Column(
                   children: [
+                    if (_partyBannersH5Failed) ...[
                     SizedBox(
                       // Banner = 15% of the screen height (Mr. Wrong,
                       // 2026-11-24: "Screen ka 15% banner ke liye"),
@@ -1383,6 +1434,47 @@ class _RoomsHomeState extends State<_RoomsHome> {
                         );
                       }),
                     ),
+                    ] else ...[
+                      SizedBox(
+                        // H5 banner carousel (party-banners.html, 2026-12-10):
+                        // same banner height as the native carousel above,
+                        // + 26 for the page's own dots row (8 gap + 18 dots).
+                        // Owner banners now change from the manage page —
+                        // no APK needed. If the H5 page fails to load after
+                        // its retries, the native carousel comes back
+                        // (onLoadError below sets _partyBannersH5Failed).
+                        height:
+                            math.max(
+                              160,
+                              MediaQuery.sizeOf(context).height * 0.15,
+                            ) +
+                            26,
+                        child: H5WebView(
+                          page: H5Page.partyBanners,
+                          state: state,
+                          queryParams: <String, String>{
+                            'app': 'tinni',
+                            // The page fetches owner banners itself
+                            // (GET /api/banners) with this session token —
+                            // same ?token= / ?userId= pattern as
+                            // ranking.html. Without it the page still shows
+                            // the built-in + promo banners.
+                            if ((state.sessionToken ?? '').trim().isNotEmpty)
+                              'token': state.sessionToken!.trim(),
+                            if (state.userId.trim().isNotEmpty)
+                              'userId': state.userId.trim(),
+                          },
+                          onBannersMessage: _handleBannersMessage,
+                          onLoadError: () {
+                            if (mounted) {
+                              setState(
+                                () => _partyBannersH5Failed = true,
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
