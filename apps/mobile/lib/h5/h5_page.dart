@@ -140,6 +140,12 @@ class H5WebView extends StatefulWidget {
   /// rightward drag on page 0 is held by the PageView and never reaches
   /// the H5 swipe handler — swipe LEFT works, swipe RIGHT does not.
   /// Default false: every other H5 page is unchanged.
+  /// (v2, 2026-12-11: `EagerGestureRecognizer` — a plain
+  /// `HorizontalDragGestureRecognizer` still races the PageView's own
+  /// horizontal recognizer in the gesture arena and loses ~half the
+  /// time (emulator verify: 3/7). Eager claims the gesture on pointer
+  /// down, so every touch on the banner reaches the WebView. Taps still
+  /// work — the WebView handles them internally once it gets the events.)
   final bool horizontalGestures;
 
   /// Reports the top edge (px from the WebView top) of the page's
@@ -752,11 +758,15 @@ class H5WebViewState extends State<H5WebView> {
     // vertical-only, and the Party tabs sit in a PageView (Party = page
     // 0), so a rightward drag is held by the PageView and never reaches
     // the page — swipe LEFT works, swipe RIGHT does not.
+    // Eager (v2): a HorizontalDragGestureRecognizer still races the
+    // PageView's own horizontal recognizer in the arena and loses ~half
+    // the time (3/7 on the emulator). Eager claims the gesture on
+    // pointer down, so every touch on the banner reaches the WebView.
     return WebViewWidget(
       controller: controller,
       gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
         Factory<OneSequenceGestureRecognizer>(
-          () => HorizontalDragGestureRecognizer(),
+          () => EagerGestureRecognizer(),
         ),
       },
     );
