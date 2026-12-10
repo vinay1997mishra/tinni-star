@@ -16,7 +16,7 @@ import '../core/hidden_url.dart';
 import '../infra/backend_api.dart';
 
 /// H5 pages the app can open.
-enum H5Page { vip, store, ludo, girlsParty, greedyGirl, rocketFly }
+enum H5Page { vip, store, ludo, girlsParty, greedyGirl, rocketFly, partyBanners }
 
 /// Resolves an [H5Page] to its backend URL.
 ///
@@ -37,6 +37,7 @@ class H5Urls {
       H5Page.girlsParty => 'girls-party.html',
       H5Page.greedyGirl => 'greedy-girl.html',
       H5Page.rocketFly => 'rocket-fly.html',
+      H5Page.partyBanners => 'party-banners.html',
     };
   }
 
@@ -49,6 +50,7 @@ class H5Urls {
       H5Page.girlsParty => '/girls-party.html',
       H5Page.greedyGirl => '/greedy-girl.html',
       H5Page.rocketFly => '/rocket-fly.html',
+      H5Page.partyBanners => '/party-banners.html',
     };
     // Fresh load every time: H5 lives on the backend (R2) and must update
     // without a new APK. A timestamp makes each load a unique URL, so the
@@ -65,6 +67,7 @@ class H5Urls {
       H5Page.girlsParty => 'Girls Party',
       H5Page.greedyGirl => 'Greedy Girl',
       H5Page.rocketFly => 'Rocket',
+      H5Page.partyBanners => 'Party',
     };
   }
 }
@@ -86,6 +89,7 @@ class H5WebView extends StatefulWidget {
     this.state,
     this.onContentTop,
     this.queryParams,
+    this.onBannersMessage,
   });
 
   final H5Page page;
@@ -94,6 +98,12 @@ class H5WebView extends StatefulWidget {
 
   /// Extra query params for the page (e.g. rocket level for rocket-fly).
   final Map<String, String>? queryParams;
+
+  /// Banner taps from the Party banners page (party-banners.html):
+  /// the page posts `{action, target, ...}` on the `DvxBanners` JS
+  /// channel and the caller routes it to the native pages (same
+  /// targets as the native carousel it replaces).
+  final ValueChanged<Map<String, dynamic>>? onBannersMessage;
 
   /// Reports the top edge (px from the WebView top) of the page's
   /// `.topbar` once the page lays out. The game overlay uses it to park
@@ -107,17 +117,22 @@ class H5WebView extends StatefulWidget {
 }
 
 class H5WebViewState extends State<H5WebView> {
-  late final WebViewController _controller;
+  // Nullable: creating a WebViewController throws when no WebView platform
+  // is registered (flutter test on the VM has none). Null = unavailable;
+  // the widget then reports a load error so the caller falls back.
+  WebViewController? _controller;
   bool _failed = false;
   int _loadAttempts = 0;
 
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(Colors.transparent)
-      ..setNavigationDelegate(
+    final WebViewController controller;
+    try {
+      controller = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..setBackgroundColor(Colors.transparent)
+        ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {
             unawaited(_reportContentTop());
@@ -128,7 +143,7 @@ class H5WebViewState extends State<H5WebView> {
             if (widget.page == H5Page.vip && widget.state != null) {
               final state = widget.state!;
               unawaited(
-                _controller.runJavaScript(
+                _controller?.runJavaScript(
                   'window.__dvxVipData && window.__dvxVipData({level: ${state.vipLevel}, expBalance: ${state.vipExpBalance}})',
                 ),
               );
@@ -152,24 +167,56 @@ class H5WebViewState extends State<H5WebView> {
           },
         ),
       );
+    } catch (_) {
+      // No WebView platform registered (flutter test on the VM has none)
+      // — WebViewController() throws an assertion there. Report a load
+      // error after this frame (calling it now would setState during
+      // build) so the caller falls back (Party page -> native carousel)
+      // instead of crashing the whole widget tree.
+      _failed = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onLoadError?.call();
+      });
+      return;
+    }
+    _controller = controller;
     if (widget.page == H5Page.store && widget.state != null) {
-      _controller.addJavaScriptChannel(
+      controller.addJavaScriptChannel(
         'DvxStore',
         onMessageReceived: (JavaScriptMessage message) {
           _handleStoreMessage(message.message);
         },
       );
     }
+    if (widget.page == H5Page.partyBanners) {
+      // Party banners page (2026-12-10): taps come back on the
+      // DvxBanners channel as JSON; the caller routes them to the
+      // native pages. No state needed here — routing lives in the
+      // caller, same as the native carousel's onTap handlers.
+      controller.addJavaScriptChannel(
+        'DvxBanners',
+        onMessageReceived: (JavaScriptMessage message) {
+          try {
+            final decoded = jsonDecode(message.message);
+            if (decoded is Map<String, dynamic>) {
+              widget.onBannersMessage?.call(decoded);
+            }
+          } catch (_) {
+            // Ignore malformed banner messages.
+          }
+        },
+      );
+    }
     if ((widget.page == H5Page.girlsParty ||
             widget.page == H5Page.greedyGirl) &&
         widget.state != null) {
-      final platformController = _controller.platform;
+      final platformController = controller.platform;
       if (platformController is AndroidWebViewController) {
         unawaited(
           platformController.setMediaPlaybackRequiresUserGesture(false),
         );
       }
-      _controller.addJavaScriptChannel(
+      controller.addJavaScriptChannel(
         'a',
         onMessageReceived: (JavaScriptMessage message) {
           _handleGameMessage(message.message);
@@ -217,7 +264,9 @@ class H5WebViewState extends State<H5WebView> {
       if (token != null && token.trim().isNotEmpty)
         'Authorization': 'Bearer ${token.trim()}',
     };
-    _controller.loadRequest(url, headers: headers);
+    final controller = _controller;
+    if (controller == null) return;
+    controller.loadRequest(url, headers: headers);
   }
 
   /// Measures the page's `.topbar` top edge and reports it to
@@ -226,7 +275,7 @@ class H5WebViewState extends State<H5WebView> {
     final callback = widget.onContentTop;
     if (callback == null) return;
     try {
-      final result = await _controller.runJavaScriptReturningResult(
+      final result = await _controller?.runJavaScriptReturningResult(
         "(function(){var el=document.querySelector('.topbar');"
         "return el?el.getBoundingClientRect().top:-1;})()",
       );
@@ -256,7 +305,7 @@ class H5WebViewState extends State<H5WebView> {
   void _storeResult(Map<String, dynamic> result) {
     if (!mounted) return;
     final String payload = jsonEncode(result);
-    _controller.runJavaScript(
+    _controller?.runJavaScript(
       'window.__dvxStoreResult && window.__dvxStoreResult($payload);',
     );
   }
@@ -268,7 +317,7 @@ class H5WebViewState extends State<H5WebView> {
     if (!mounted) return;
     final String payload = jsonEncode(event);
     unawaited(
-      _controller.runJavaScript(
+      _controller?.runJavaScript(
         'window.__dvxLiveEvent && window.__dvxLiveEvent($payload);',
       ),
     );
@@ -429,7 +478,7 @@ class H5WebViewState extends State<H5WebView> {
   void _gameResult(Map<String, dynamic> result) {
     if (!mounted) return;
     final String payload = jsonEncode(result);
-    _controller.runJavaScript(
+    _controller?.runJavaScript(
       'window.__dvxGameResult && window.__dvxGameResult($payload);',
     );
   }
@@ -611,7 +660,12 @@ class H5WebViewState extends State<H5WebView> {
 
   @override
   Widget build(BuildContext context) {
-    return WebViewWidget(controller: _controller);
+    // No WebView platform (flutter test): show nothing; the caller was
+    // already told via onLoadError and falls back (Party page -> native
+    // carousel).
+    final controller = _controller;
+    if (controller == null) return const SizedBox.shrink();
+    return WebViewWidget(controller: controller);
   }
 }
 
