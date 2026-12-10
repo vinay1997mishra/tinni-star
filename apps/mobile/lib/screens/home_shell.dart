@@ -1451,6 +1451,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
                             26,
                         child: H5WebView(
                           page: H5Page.partyBanners,
+                          horizontalGestures: true,
                           state: state,
                           queryParams: <String, String>{
                             'app': 'tinni',

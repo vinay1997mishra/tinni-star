@@ -7,6 +7,8 @@ import 'dart:async';
 import '../core/nav_guard.dart';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -109,6 +111,7 @@ class H5WebView extends StatefulWidget {
     this.queryParams,
     this.onBannersMessage,
     this.onEventBannersMessage,
+    this.horizontalGestures = false,
   });
 
   final H5Page page;
@@ -130,6 +133,14 @@ class H5WebView extends StatefulWidget {
   /// the caller routes them (event page full screen / room / external
   /// URL) and closes the events page on `{action:'close'}`.
   final ValueChanged<Map<String, dynamic>>? onEventBannersMessage;
+
+  /// Let horizontal drags reach the WebView (Tinni T5, 2026-12-11):
+  /// the banner carousels sit inside a PageView (Party = page 0) and
+  /// webview_flutter's default recognizers are vertical-only, so a
+  /// rightward drag on page 0 is held by the PageView and never reaches
+  /// the H5 swipe handler — swipe LEFT works, swipe RIGHT does not.
+  /// Default false: every other H5 page is unchanged.
+  final bool horizontalGestures;
 
   /// Reports the top edge (px from the WebView top) of the page's
   /// `.topbar` once the page lays out. The game overlay uses it to park
@@ -733,7 +744,22 @@ class H5WebViewState extends State<H5WebView> {
     // carousel).
     final controller = _controller;
     if (controller == null) return const SizedBox.shrink();
-    return WebViewWidget(controller: controller);
+    if (!widget.horizontalGestures) {
+      return WebViewWidget(controller: controller);
+    }
+    // Banner carousels (T5, 2026-12-11): horizontal drags must reach the
+    // H5 swipe handler. webview_flutter's default recognizers are
+    // vertical-only, and the Party tabs sit in a PageView (Party = page
+    // 0), so a rightward drag is held by the PageView and never reaches
+    // the page — swipe LEFT works, swipe RIGHT does not.
+    return WebViewWidget(
+      controller: controller,
+      gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
+        Factory<OneSequenceGestureRecognizer>(
+          () => HorizontalDragGestureRecognizer(),
+        ),
+      },
+    );
   }
 }
 
