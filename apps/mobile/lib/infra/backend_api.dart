@@ -99,6 +99,12 @@ class BackendApi {
         'PUT' => await client.putUrl(uri).timeout(backendRequestTimeout),
         _ => await client.openUrl(method, uri).timeout(backendRequestTimeout),
       };
+      // Never follow redirects (2026-12-10): an unmatched /api/* used to
+      // 302 to the /login HTML page, and HttpClient followed it, so _json
+      // threw `FormatException: Unexpected character <!doctype html>` on
+      // a JSON decode. With redirects off, a 302 surfaces as http_302
+      // and callers treat it as "no data" instead of crashing.
+      request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final device = deviceKey?.trim() ?? '';
       if (device.isNotEmpty) request.headers.set('x-device-id', device);

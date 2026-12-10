@@ -1821,7 +1821,10 @@ class _RoomsHomeState extends State<_RoomsHome> {
         () => NavGuard.push(
           context,
           MaterialPageRoute<void>(
-            builder: (_) => const H5WebViewScreen(page: H5Page.vip),
+            // The VIP page gets the live level/EXP from the app (F9,
+            // 2026-12-10): without state it showed a hardcoded demo
+            // VIP 8 instead of the user's real VIP level.
+            builder: (_) => H5WebViewScreen(page: H5Page.vip, state: state),
           ),
         ),
       ),
@@ -2086,6 +2089,24 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
             ),
           ),
           const SizedBox(height: 8),
+          // Empty state (2026-12-10): a search with no matches, or no
+          // rooms at all, used to show a blank list with no message.
+          if (rooms.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: Center(
+                child: Text(
+                  q.isEmpty
+                      ? 'No rooms yet — be the first to create one.'
+                      : 'No results for "$q"',
+                  style: const TextStyle(
+                    color: Color(0xFF2A2140),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
           for (final room in rooms)
             Padding(
               padding: const EdgeInsets.only(bottom: 9),

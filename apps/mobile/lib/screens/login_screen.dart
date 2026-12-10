@@ -630,6 +630,12 @@ class _LoginScreenState extends State<LoginScreen> {
                               _selectedLanguage,
                               'login_language',
                             ),
+                            // The floating label used to sit ON the top
+                            // border (R3 bug, 2026-12-10): keep it
+                            // floating above the border at all times.
+                            floatingLabelBehavior:
+                                FloatingLabelBehavior.always,
+                            border: const OutlineInputBorder(),
                             prefixIcon: Icon(Icons.language_rounded),
                           ),
                           items: tinniStarSupportedLanguages

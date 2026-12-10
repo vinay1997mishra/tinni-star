@@ -313,6 +313,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   Map<String, dynamic>? _currentTopBanner;
   Timer? _topBannerTimer;
   final Set<String> _seenTopBannerKeys = <String>{};
+  // Room rules banner (2026-12-10): the "Be respectful..." card at the
+  // top of the chat list used to stay forever with no way to close it.
+  // It now auto-dismisses ~10s after entering the room, and the X
+  // dismisses it at once (VybeD PR #303 pattern).
+  bool _rulesBannerVisible = true;
+  Timer? _rulesBannerTimer;
   // Gift combo (Vinay, 2026-11-21): after a gift-box send, a combo button
   // appears below the Rocket so the same gift can be sent again to the
   // same users. _giftComboTotal counts every copy sent in this combo
@@ -485,6 +491,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     roomPollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (appIsActive()) _loadRoomSeparate();
       if (appIsActive()) unawaited(_refreshRoomBgm());
+    });
+
+    // Room rules banner (2026-12-10): auto-dismiss ~10s after entering.
+    _rulesBannerTimer = Timer(const Duration(seconds: 10), () {
+      if (mounted && _rulesBannerVisible) {
+        setState(() => _rulesBannerVisible = false);
+      }
     });
   }
 
@@ -3605,6 +3618,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     giftEffectTimer?.cancel();
     giftRibbonTimer?.cancel();
     _topBannerTimer?.cancel();
+    _rulesBannerTimer?.cancel();
     for (final timer in seatReactionTimers.values) {
       timer.cancel();
     }
@@ -4835,21 +4849,41 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                     selectedGifts.isEmpty ||
                                         selectedReceiverIds.isEmpty
                                     ? null
-                                    : () => Navigator.of(sheetContext)
-                                          .pop(<String, dynamic>{
-                                            '_selected_receiver_ids':
-                                                selectedReceiverIds.toList(),
-                                            '_selected_gifts': selectedGifts
-                                                .map(
-                                                  (gift) =>
-                                                      Map<String, dynamic>.from(
-                                                        gift,
-                                                      ),
-                                                )
-                                                .toList(growable: false),
-                                            '_selected_combo_count':
-                                                selectedComboCount,
-                                          }),
+                                    : () {
+                                        // Not enough coins (2026-12-10):
+                                        // say so in the sheet instead of
+                                        // closing it silently — with 0
+                                        // coins the sheet used to just
+                                        // close with no message.
+                                        if (totalCoins >
+                                            widget.state.coins) {
+                                          ScaffoldMessenger.of(
+                                            sheetContext,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Not enough coins — need $totalCoins, you have ${widget.state.coins}.',
+                                              ),
+                                            ),
+                                          );
+                                          return;
+                                        }
+                                        Navigator.of(sheetContext)
+                                            .pop(<String, dynamic>{
+                                              '_selected_receiver_ids':
+                                                  selectedReceiverIds.toList(),
+                                              '_selected_gifts': selectedGifts
+                                                  .map(
+                                                    (gift) =>
+                                                        Map<String, dynamic>.from(
+                                                          gift,
+                                                        ),
+                                                  )
+                                                  .toList(growable: false),
+                                              '_selected_combo_count':
+                                                  selectedComboCount,
+                                            });
+                                      },
                                 style: FilledButton.styleFrom(
                                   backgroundColor: const Color(0xFF44364F),
                                   disabledBackgroundColor: const Color(
@@ -13908,16 +13942,46 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      Card(
-                                        key: const Key('official-announcement'),
-                                        color: const Color(0xFF2A1F12),
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(10),
-                                          child: const Text(
-                                            'Be respectful. No harassment, explicit or unlawful content, scams, or sharing private information. Room chat and voice are visible to participants.',
+                                      if (_rulesBannerVisible)
+                                        Card(
+                                          key: const Key(
+                                            'official-announcement',
+                                          ),
+                                          color: const Color(0xFF2A1F12),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(10),
+                                            child: Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                const Expanded(
+                                                  child: Text(
+                                                    'Be respectful. No harassment, explicit or unlawful content, scams, or sharing private information. Room chat and voice are visible to participants.',
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                InkWell(
+                                                  key: const Key(
+                                                    'rules-banner-close',
+                                                  ),
+                                                  onTap: () {
+                                                    _rulesBannerTimer
+                                                        ?.cancel();
+                                                    setState(
+                                                      () =>
+                                                          _rulesBannerVisible =
+                                                              false,
+                                                    );
+                                                  },
+                                                  child: const Icon(
+                                                    Icons.close_rounded,
+                                                    size: 18,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
-                                      ),
                                       if (roomNoticesEnabled &&
                                           (roomAnnouncement != null ||
                                               roomWelcomeImageKey?.isNotEmpty ==

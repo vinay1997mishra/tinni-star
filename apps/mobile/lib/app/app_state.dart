@@ -177,7 +177,10 @@ class AppState extends ChangeNotifier {
   String? get pendingGooglePhotoUrl => _pendingGooglePhotoUrl;
 
   int coins = 0;
-  int diamonds = 120;
+  // Diamonds start at 0, not a placeholder (2026-12-10): the Wallet
+  // card showed a hardcoded 120 while the Diamonds page showed the
+  // live 0, so the two never agreed until the wallet loaded.
+  int diamonds = 0;
 
   bool weeklySignInReady = false;
   bool weeklySignInLoading = false;
@@ -670,7 +673,16 @@ class AppState extends ChangeNotifier {
     _pendingGoogleDisplayName = null;
     _pendingGooglePhotoUrl = null;
 
-    userId = user['id']?.toString() ?? userId;
+    // The Worker session user carries `id` (added 2026-12-10); older
+    // sessions may only have `user_id` / `public_id` — read any of them,
+    // so the app never keeps the placeholder ID for a real session
+    // (that mismatch broke push registration: "Cannot register a push
+    // token for another user").
+    final incomingId = user['id']?.toString().trim() ??
+        user['user_id']?.toString().trim() ??
+        user['public_id']?.toString().trim() ??
+        '';
+    if (incomingId.isNotEmpty) userId = incomingId;
     final incomingPublicId = user['public_id']?.toString().trim() ?? '';
     if ((incomingPublicId.length == 7 || incomingPublicId.length == 8) &&
         int.tryParse(incomingPublicId) != null &&

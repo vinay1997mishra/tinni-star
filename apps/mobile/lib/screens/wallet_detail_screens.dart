@@ -623,7 +623,7 @@ class _DiamondsWalletScreenState extends State<DiamondsWalletScreen> {
                               labelText: 'Diamonds to exchange',
                               hintText: 'e.g. 100',
                               helperText:
-                                  'Use multiples of 5 so the 60% rate converts to whole coins.',
+                                  'Multiples of 5 convert to whole coins.',
                               border: OutlineInputBorder(),
                             ),
                           ),
