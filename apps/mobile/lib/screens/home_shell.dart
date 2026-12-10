@@ -915,11 +915,13 @@ class _RoomsHomeState extends State<_RoomsHome> {
       if (tab == 0) {
         await state.refreshRooms();
         await _loadFollowedRooms();
+        await _loadRecentRooms();
       } else if (tab == 1) {
         await Future.wait<void>([
           state.refreshRooms(),
           _loadBanners(),
           _loadFollowedRooms(),
+          _loadRecentRooms(),
           _loadTopFamilies(),
         ]);
       } else {
@@ -1002,7 +1004,6 @@ class _RoomsHomeState extends State<_RoomsHome> {
     }
   }
   int topPage = 1;
-  final List<String> recentRoomIds = <String>[];
   List<RoomSummary> followedRooms = const <RoomSummary>[];
   List<Map<String, dynamic>> ownerBanners = const <Map<String, dynamic>>[];
 
@@ -1176,6 +1177,9 @@ class _RoomsHomeState extends State<_RoomsHome> {
       }
 
       if (!context.mounted) return;
+      // Retest 3 (2026-12-10, F15): a room just created must land in
+      // Recents too — this path used to push RoomScreen directly.
+      _recordRecent(room);
       await NavGuard.push(
         context,
         MaterialPageRoute(
@@ -1194,15 +1198,40 @@ class _RoomsHomeState extends State<_RoomsHome> {
     }
   }
 
+  /// Records a room visit in Recents (retest 3, 2026-12-10, F15):
+  /// every room entry must go through here — the Discover cards and
+  /// the room-creation path pushed RoomScreen directly and never
+  /// recorded the visit, so Recents stayed empty.
+  void _recordRecent(RoomSummary room) {
+    setState(() => state.recordRecentRoom(room.id));
+  }
+
+  /// Seeds Recents from the server (retest 3, 2026-12-10, F15): the
+  /// Worker records every visit in `app_recent_rooms`, but the app
+  /// only kept an in-memory list — Recents went empty on every
+  /// restart. Mirrors `_loadFollowedRooms`.
+  Future<void> _loadRecentRooms() async {
+    if (!state.backendConnected) return;
+    try {
+      final rows = await state.backend.recentRooms();
+      final ids = rows
+          .map((row) => row['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .take(4)
+          .toList(growable: false);
+      if (!mounted) return;
+      setState(() {
+        state.recentRoomIds
+          ..clear()
+          ..addAll(ids);
+      });
+    } catch (error) {
+      debugPrint('Tinni Star recent rooms refresh failed: $error');
+    }
+  }
+
   void _openRoom(RoomSummary room) {
-    setState(() {
-      recentRoomIds
-        ..remove(room.id)
-        ..insert(0, room.id);
-      if (recentRoomIds.length > 4) {
-        recentRoomIds.removeRange(4, recentRoomIds.length);
-      }
-    });
+    _recordRecent(room);
     NavGuard.push(
       context,
       MaterialPageRoute(
@@ -1212,6 +1241,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
       try {
         await state.refreshRooms();
         await _loadFollowedRooms();
+        await _loadRecentRooms();
       } catch (_) {
         // Best-effort refresh after returning from a room.
       }
@@ -1634,7 +1664,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
     final owned = state.rooms
         .where((room) => room.ownerUserId == state.userId)
         .toList(growable: false);
-    final recent = recentRoomIds
+    final recent = state.recentRoomIds
         .map((id) {
           for (final room in state.rooms) {
             // Retest 2 (2026-12-10, F15): a recent room stays listed
@@ -1727,7 +1757,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
             if (recent.isNotEmpty)
               IconButton(
                 tooltip: 'Clear recents',
-                onPressed: () => setState(recentRoomIds.clear),
+                onPressed: () => setState(state.recentRoomIds.clear),
                 icon: const Icon(
                   Icons.delete_sweep_rounded,
                   color: Color(0xFF2A2140),
@@ -2080,13 +2110,21 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
                     child: _RoomCard(
                       state: widget.state,
                       room: room,
-                      onTap: () => NavGuard.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              RoomScreen(state: widget.state, room: room),
-                        ),
-                      ),
+                      // Retest 3 (2026-12-10, F15): record the visit
+                      // before opening — this card used to push
+                      // RoomScreen directly and Recents stayed empty.
+                      onTap: () {
+                        widget.state.recordRecentRoom(room.id);
+                        NavGuard.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => RoomScreen(
+                              state: widget.state,
+                              room: room,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   );
                 },
@@ -2133,13 +2171,19 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
                 child: _RoomCard(
                   state: widget.state,
                   room: room,
-                  onTap: () => NavGuard.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          RoomScreen(state: widget.state, room: room),
-                    ),
-                  ),
+                  // Retest 3 (2026-12-10, F15): record the visit
+                  // before opening — this card used to push RoomScreen
+                  // directly and Recents stayed empty.
+                  onTap: () {
+                    widget.state.recordRecentRoom(room.id);
+                    NavGuard.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            RoomScreen(state: widget.state, room: room),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),

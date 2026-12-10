@@ -2185,6 +2185,20 @@ class BackendApi {
         .toList();
   }
 
+  /// Server-side recents (retest 3, 2026-12-10, F15): the Worker
+  /// records every room visit in `app_recent_rooms` (`markRecentRoom`
+  /// on join paths). The app only kept an in-memory list, so Recents
+  /// went empty on every restart — seed from here instead.
+  Future<List<Map<String, dynamic>>> recentRooms() async {
+    final value = await _json('GET', '/api/rooms/recent');
+    final rows = value?['rooms'];
+    if (rows is! List) return const <Map<String, dynamic>>[];
+    return rows
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList();
+  }
+
   Future<bool> roomFollowStatus({
     required String roomId,
     required String userId,
