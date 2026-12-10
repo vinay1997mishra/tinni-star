@@ -1227,8 +1227,15 @@ class _RoomsHomeState extends State<_RoomsHome> {
   }
 
   Widget _buildPartyPage(BuildContext context) {
+    // Retest 2 (2026-12-10, F7/F14): the signed-in user's own room must
+    // always list, even when nobody is in it yet (online == 0) — the
+    // Worker unshifts it into /rooms for exactly this reason, and an
+    // empty new room is otherwise undiscoverable.
     final publicRooms = state.rooms
-        .where((room) => room.online > 0)
+        .where(
+          (room) =>
+              room.online > 0 || room.ownerUserId == state.userId,
+        )
         .toList(growable: false);
     return AnimatedBuilder(
       animation: state,
@@ -1630,7 +1637,10 @@ class _RoomsHomeState extends State<_RoomsHome> {
     final recent = recentRoomIds
         .map((id) {
           for (final room in state.rooms) {
-            if (room.id == id && room.online > 0) return room;
+            // Retest 2 (2026-12-10, F15): a recent room stays listed
+            // even after everyone leaves (online == 0) — it is history,
+            // not a live-room list.
+            if (room.id == id) return room;
           }
           return null;
         })
@@ -1974,7 +1984,11 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
   Widget build(BuildContext context) {
     final q = query.trim().toLowerCase();
     final rooms = widget.state.rooms
-        .where((room) => room.online > 0)
+        .where(
+          (room) =>
+              room.online > 0 ||
+              room.ownerUserId == widget.state.userId,
+        )
         .where(
           (room) =>
               q.isEmpty ||
