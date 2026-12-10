@@ -15804,14 +15804,21 @@ class _RoomThemeStoreSheetState extends State<_RoomThemeStoreSheet> {
           ),
           const SizedBox(height: 14),
           if (_tab == 0) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: _customizeBackground,
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      height: 150,
+            // Retest 3 (2026-12-10, F8): this Row's children are ALL
+            // Expanded (flex). A Row with only flex children inside a
+            // ListView (unbounded height) cannot size itself — it lays
+            // out at zero height and the SliverList never builds the
+            // rows after it. A fixed-height SizedBox forces the height.
+            SizedBox(
+              height: 150,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: _customizeBackground,
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        height: 150,
                       decoration: BoxDecoration(
                         color: TinniPalette.panel2,
                         borderRadius: BorderRadius.circular(14),
@@ -15848,7 +15855,8 @@ class _RoomThemeStoreSheetState extends State<_RoomThemeStoreSheet> {
                     },
                   ),
                 ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 10),
             // Retest 2 (2026-12-10, F8): a shrinkWrap GridView inside
@@ -15921,23 +15929,30 @@ class _RoomThemeStoreSheetState extends State<_RoomThemeStoreSheet> {
     );
   }
 
-  /// Two-across rows for the theme/frame cards (retest 2, F8): a
+  /// Two-across rows for the theme/frame cards (retest 2/3, F8): a
   /// shrinkWrap GridView inside this sheet's ListView laid out at zero
-  /// height, so the picker showed no themes. Plain Rows always lay out.
+  /// height, and plain Rows did too — every child is Expanded (flex),
+  /// and a Row with only flex children inside a ListView (unbounded
+  /// height) cannot size itself, so it collapses to zero and the
+  /// SliverList never builds the rows after it. A fixed-height
+  /// SizedBox forces the height (150, same as the Customize card).
   List<Widget> _themeGridRows(List<Widget> cards) {
     final rows = <Widget>[];
     for (var i = 0; i < cards.length; i += 2) {
       final second = i + 1 < cards.length ? cards[i + 1] : null;
       rows.add(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: cards[i]),
-            const SizedBox(width: 10),
-            Expanded(
-              child: second ?? const SizedBox.shrink(),
-            ),
-          ],
+        SizedBox(
+          height: 150,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: cards[i]),
+              const SizedBox(width: 10),
+              Expanded(
+                child: second ?? const SizedBox.shrink(),
+              ),
+            ],
+          ),
         ),
       );
       if (i + 2 < cards.length) {
@@ -15983,6 +15998,11 @@ class _RoomThemeStoreSheetState extends State<_RoomThemeStoreSheet> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: Container(
+        // Retest 3 (2026-12-10, F8): the card's child is a Stack of
+        // ONLY Positioned children, which has zero intrinsic size —
+        // without an explicit height the card collapses to nothing
+        // outside a grid cell. 150 matches the Customize card.
+        height: 150,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
