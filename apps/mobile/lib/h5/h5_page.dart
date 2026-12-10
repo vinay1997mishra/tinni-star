@@ -121,6 +121,18 @@ class H5WebViewState extends State<H5WebView> {
         NavigationDelegate(
           onPageFinished: (_) {
             unawaited(_reportContentTop());
+            // VIP page (F9, 2026-12-10): push the user's LIVE VIP
+            // level/EXP into the page. The page's own fetch needs a
+            // token in the URL, which the app never puts there, so
+            // without this it showed its hardcoded demo VIP 8.
+            if (widget.page == H5Page.vip && widget.state != null) {
+              final state = widget.state!;
+              unawaited(
+                _controller.runJavaScript(
+                  'window.__dvxVipData && window.__dvxVipData({level: ${state.vipLevel}, expBalance: ${state.vipExpBalance}})',
+                ),
+              );
+            }
             // Layout settles once images/fonts arrive — measure again
             // so the reported top is the final one.
             Future<void>.delayed(const Duration(milliseconds: 800), () {

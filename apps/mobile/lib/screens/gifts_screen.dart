@@ -3,6 +3,7 @@ import '../core/nav_guard.dart';
 
 import '../app/app_state.dart';
 import '../ui/tinni_style.dart';
+import '../utils/gift_recipients.dart';
 import '../utils/public_user_id.dart';
 import '../widgets/gift_media_preview.dart';
 
@@ -152,11 +153,16 @@ class _GiftsScreenState extends State<GiftsScreen> {
   Future<Map<String, dynamic>?> _chooseRecipient(RoomSummary room) async {
     final rows = await state.backend.roomMembers(roomId: room.id);
     if (!mounted) return null;
-    final recipients = rows
-        .where((row) =>
-            row['user_id']?.toString().isNotEmpty == true &&
-            row['user_id']?.toString() != state.userId)
-        .toList(growable: false);
+    // One user shows once (1-ID rule, 2026-12-10): the members list can
+    // hold the same user twice (seat + audience rows), and the To: list
+    // showed "Vinay Mishra" twice. Dedupe by user ID first.
+    final recipients = dedupeGiftRecipients(
+      rows
+          .where((row) =>
+              row['user_id']?.toString().isNotEmpty == true &&
+              row['user_id']?.toString() != state.userId)
+          .toList(growable: false),
+    );
     if (recipients.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No other user is in this room yet.')),
@@ -238,6 +244,19 @@ class _GiftsScreenState extends State<GiftsScreen> {
     final giftId = gift['id']?.toString() ?? '';
     final cost = int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0;
     if (receiverId.isEmpty || giftId.isEmpty || cost <= 0) return;
+    // Not enough coins (2026-12-10): say so instead of sending and
+    // failing silently — with 0 coins the sheet used to just close.
+    if (state.coins < cost) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Not enough coins — need $cost, you have ${state.coins}.',
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => sending = true);
     // A failed send used to leave `sending` true forever (full-app
     // audit 2026-11-20): the reset after the await never ran, so every
