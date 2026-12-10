@@ -192,6 +192,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   // Girl open as a bottom-half panel OVER the live room — the room
   // (header + seats) stays visible in the top half. Null = no game open.
   H5Page? _overlayGamePage;
+  // Room events H5 banner (2026-12-10): the floating events box under
+  // the Game Center button is the shared H5 carousel. No native
+  // banner exists in this app, so when the H5 load fails the box
+  // simply stays hidden — there is nothing to fall back to.
+  bool _roomEventsBannersH5Failed = false;
   // Measured top (px from the overlay top) of the open game page's
   // topbar (Mr. Wrong, 2026-12-06: X button game se bohot uper tha) —
   // the game content is bottom-anchored inside the WebView, so on a tall
@@ -7879,6 +7884,80 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (mounted) Navigator.of(context).pop();
   }
 
+  // Room events H5 banner taps (room-events-banners.html posts on the
+  // DvxEventBanners JS channel, 2026-12-10): an event slug opens the
+  // events page FULL SCREEN (Mr. Wrong: "Full screen page khulega");
+  // a room: link opens that room; an https: link opens the browser.
+  // The events page itself posts {action:'close'} on the same channel
+  // when its X is tapped. The carousel never sends 'close' — ignore
+  // it there.
+  void _handleEventBannersMessage(Map<String, dynamic> msg) {
+    if (!mounted) return;
+    final action = (msg['action'] ?? '').toString();
+    if (action == 'openUrl') {
+      final rawUrl = (msg['url'] ?? '').toString().trim();
+      final uri = Uri.tryParse(rawUrl);
+      if (uri != null &&
+          uri.scheme.toLowerCase() == 'https' &&
+          uri.host.isNotEmpty) {
+        unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
+      }
+      return;
+    }
+    if (action != 'open') return;
+    final target = (msg['target'] ?? '').toString();
+    if (target == 'room') {
+      final roomId = (msg['roomId'] ?? '').toString().trim();
+      if (roomId.isEmpty) return;
+      for (final room in widget.state.rooms) {
+        if (room.id == roomId ||
+            formatPublicUserId(room.roomNumber) ==
+                formatPublicUserId(roomId)) {
+          NavGuard.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => RoomScreen(state: widget.state, room: room),
+            ),
+          );
+          return;
+        }
+      }
+      return;
+    }
+    // Event slug: the carousel sends the full events page URL in
+    // `eventPage` (name/img live ONLY in that URL string, not as
+    // top-level fields) — parse its query params and hand the same
+    // ones to the events page.
+    final Map<String, String> params = <String, String>{'app': 'tinni'};
+    final eventPage = (msg['eventPage'] ?? '').toString();
+    final Uri? eventUri = Uri.tryParse(eventPage);
+    final Map<String, String> eventParams =
+        eventUri?.queryParameters ?? <String, String>{};
+    for (final key in <String>['event', 'name', 'img', 'app']) {
+      final value = (eventParams[key] ?? '').trim();
+      if (value.isNotEmpty) params[key] = value;
+    }
+    if ((params['event'] ?? '').isEmpty && target.isNotEmpty) {
+      params['event'] = target;
+    }
+    NavGuard.push(
+      context,
+      MaterialPageRoute(
+        builder: (eventContext) => H5WebViewScreen(
+          page: H5Page.roomEvents,
+          state: widget.state,
+          queryParams: params,
+          onEventBannersMessage: (closeMsg) {
+            if ((closeMsg['action'] ?? '').toString() == 'close' &&
+                eventContext.mounted) {
+              Navigator.of(eventContext).pop();
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _openGames() async {
     final selection = await NavGuard.showSheet<String>(
       context: context,
@@ -14490,6 +14569,29 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         child: const RoomGameRemoteLogo(size: 54),
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    // Room events banner (2026-12-10): shared H5
+                    // carousel under the Game Center button — the
+                    // events page opens full screen on tap (see
+                    // _handleEventBannersMessage). H5 fail = hidden.
+                    if (!_roomEventsBannersH5Failed)
+                      SizedBox(
+                        width: 76,
+                        height: 60,
+                        child: H5WebView(
+                          page: H5Page.roomEventsBanners,
+                          state: widget.state,
+                          queryParams: const <String, String>{'app': 'tinni'},
+                          onEventBannersMessage: _handleEventBannersMessage,
+                          onLoadError: () {
+                            if (mounted) {
+                              setState(
+                                () => _roomEventsBannersH5Failed = true,
+                              );
+                            }
+                          },
+                        ),
+                      ),
                   ],
                 ),
               ),

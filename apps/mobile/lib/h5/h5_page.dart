@@ -16,7 +16,7 @@ import '../core/hidden_url.dart';
 import '../infra/backend_api.dart';
 
 /// H5 pages the app can open.
-enum H5Page { vip, store, ludo, girlsParty, greedyGirl, rocketFly, partyBanners }
+enum H5Page { vip, store, ludo, girlsParty, greedyGirl, rocketFly, partyBanners, roomEventsBanners, roomEvents }
 
 /// Resolves an [H5Page] to its backend URL.
 ///
@@ -38,10 +38,24 @@ class H5Urls {
       H5Page.greedyGirl => 'greedy-girl.html',
       H5Page.rocketFly => 'rocket-fly.html',
       H5Page.partyBanners => 'party-banners.html',
+      H5Page.roomEventsBanners => 'room-events-banners.html',
+      H5Page.roomEvents => 'room-events.html',
     };
   }
 
   static String urlFor(H5Page page) {
+    final String t = DateTime.now().millisecondsSinceEpoch.toString();
+    // Room events pages (2026-12-10): live in the shared public
+    // bucket, NOT in this app's private R2 — load them direct from
+    // GCS, never through a signed R2 URL (the keys do not exist in
+    // this app's bucket, so signing would fail and the banner would
+    // never load).
+    if (page == H5Page.roomEventsBanners) {
+      return 'https://storage.googleapis.com/darkvibex-h5/room-events-banners.html?t=$t';
+    }
+    if (page == H5Page.roomEvents) {
+      return 'https://storage.googleapis.com/darkvibex-h5/room-events.html?t=$t';
+    }
     final String b = base;
     final String path = switch (page) {
       H5Page.vip => '/vip/vip.html',
@@ -51,11 +65,13 @@ class H5Urls {
       H5Page.greedyGirl => '/greedy-girl.html',
       H5Page.rocketFly => '/rocket-fly.html',
       H5Page.partyBanners => '/party-banners.html',
+      // Unreachable: the direct-GCS branch above returns first.
+      H5Page.roomEventsBanners => '/room-events-banners.html',
+      H5Page.roomEvents => '/room-events.html',
     };
     // Fresh load every time: H5 lives on the backend (R2) and must update
     // without a new APK. A timestamp makes each load a unique URL, so the
     // WebView never serves a stale cached page (Vinay, 2026-12-03).
-    final String t = DateTime.now().millisecondsSinceEpoch.toString();
     return '$b$path?t=$t';
   }
 
@@ -68,6 +84,8 @@ class H5Urls {
       H5Page.greedyGirl => 'Greedy Girl',
       H5Page.rocketFly => 'Rocket',
       H5Page.partyBanners => 'Party',
+      H5Page.roomEventsBanners => 'Events',
+      H5Page.roomEvents => 'Events',
     };
   }
 }
@@ -90,6 +108,7 @@ class H5WebView extends StatefulWidget {
     this.onContentTop,
     this.queryParams,
     this.onBannersMessage,
+    this.onEventBannersMessage,
   });
 
   final H5Page page;
@@ -104,6 +123,13 @@ class H5WebView extends StatefulWidget {
   /// channel and the caller routes it to the native pages (same
   /// targets as the native carousel it replaces).
   final ValueChanged<Map<String, dynamic>>? onBannersMessage;
+
+  /// Room events banner taps (room-events-banners.html and the
+  /// events page room-events.html): the pages post
+  /// `{action, target, ...}` on the `DvxEventBanners` JS channel and
+  /// the caller routes them (event page full screen / room / external
+  /// URL) and closes the events page on `{action:'close'}`.
+  final ValueChanged<Map<String, dynamic>>? onEventBannersMessage;
 
   /// Reports the top edge (px from the WebView top) of the page's
   /// `.topbar` once the page lays out. The game overlay uses it to park
@@ -207,6 +233,26 @@ class H5WebViewState extends State<H5WebView> {
         },
       );
     }
+    if (widget.page == H5Page.roomEventsBanners ||
+        widget.page == H5Page.roomEvents) {
+      // Room events pages (2026-12-10): taps and the events page
+      // close button come back on the DvxEventBanners channel as
+      // JSON; the caller routes them. No state needed here —
+      // routing lives in the caller, same as DvxBanners above.
+      controller.addJavaScriptChannel(
+        'DvxEventBanners',
+        onMessageReceived: (JavaScriptMessage message) {
+          try {
+            final decoded = jsonDecode(message.message);
+            if (decoded is Map<String, dynamic>) {
+              widget.onEventBannersMessage?.call(decoded);
+            }
+          } catch (_) {
+            // Ignore malformed banner messages.
+          }
+        },
+      );
+    }
     if ((widget.page == H5Page.girlsParty ||
             widget.page == H5Page.greedyGirl) &&
         widget.state != null) {
@@ -232,6 +278,28 @@ class H5WebViewState extends State<H5WebView> {
   /// before reporting the error.
   Future<void> _loadPage() async {
     _loadAttempts++;
+    // Room events pages (2026-12-10): direct GCS load, no signed R2
+    // URL — the files live only in the shared public bucket. The page
+    // fetches owner banners from `?api=` (this app's Worker origin)
+    // with the session `?token=`; without them it shows its built-ins.
+    if (widget.page == H5Page.roomEventsBanners ||
+        widget.page == H5Page.roomEvents) {
+      final String t = DateTime.now().millisecondsSinceEpoch.toString();
+      final String? token = BackendApi.sessionToken;
+      final Uri url = Uri.parse(H5Urls.urlFor(widget.page)).replace(
+        queryParameters: <String, String>{
+          't': t,
+          if (token != null && token.trim().isNotEmpty)
+            'token': token.trim(),
+          'api': BackendApi.origin,
+          ...?widget.queryParams,
+        },
+      );
+      final controller = _controller;
+      if (controller == null || !mounted) return;
+      controller.loadRequest(url);
+      return;
+    }
     final String? signed = await const BackendApi().signH5Page(
       key: H5Urls.keyFor(widget.page),
     );
@@ -750,11 +818,21 @@ class H5WebViewScreen extends StatefulWidget {
     required this.page,
     this.onLoadError,
     this.state,
+    this.queryParams,
+    this.onEventBannersMessage,
   });
 
   final H5Page page;
   final VoidCallback? onLoadError;
   final AppState? state;
+
+  /// Extra query params for the page (e.g. event/name/img for the
+  /// room events page).
+  final Map<String, String>? queryParams;
+
+  /// Room events messages from the page (DvxEventBanners channel) —
+  /// the events page posts `{action:'close'}` from its X button.
+  final ValueChanged<Map<String, dynamic>>? onEventBannersMessage;
 
   @override
   State<H5WebViewScreen> createState() => _H5WebViewScreenState();
@@ -769,6 +847,8 @@ class _H5WebViewScreenState extends State<H5WebViewScreen> {
         page: widget.page,
         onLoadError: widget.onLoadError,
         state: widget.state,
+        queryParams: widget.queryParams,
+        onEventBannersMessage: widget.onEventBannersMessage,
       ),
     );
   }
