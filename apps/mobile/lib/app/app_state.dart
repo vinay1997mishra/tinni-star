@@ -242,6 +242,25 @@ class AppState extends ChangeNotifier {
   // Starting with demo rooms can show fake people/rooms during network failures.
   final List<RoomSummary> rooms = <RoomSummary>[];
 
+  /// Recent room ids (retest 3, 2026-12-10, F15): the list lives in
+  /// shared state so EVERY room entry path — Party, Discover, search,
+  /// creation — records the visit in the same place. The old list
+  /// lived in `_RoomsHomeState`, which Discover could not reach, so
+  /// Discover entries never landed in Recents. Capped at 4, newest
+  /// first.
+  final List<String> recentRoomIds = <String>[];
+
+  void recordRecentRoom(String roomId) {
+    final id = roomId.trim();
+    if (id.isEmpty) return;
+    recentRoomIds
+      ..remove(id)
+      ..insert(0, id);
+    if (recentRoomIds.length > 4) {
+      recentRoomIds.removeRange(4, recentRoomIds.length);
+    }
+  }
+
   RoomSummary? minimizedRoom;
   VoidCallback? minimizedRoomResume;
   Future<void> Function()? minimizedRoomClose;
