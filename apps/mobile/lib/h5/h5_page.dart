@@ -18,7 +18,41 @@ import '../core/hidden_url.dart';
 import '../infra/backend_api.dart';
 
 /// H5 pages the app can open.
-enum H5Page { vip, store, ludo, girlsParty, greedyGirl, rocketFly, partyBanners, roomEventsBanners, roomEvents }
+enum H5Page {
+  vip,
+  store,
+  ludo,
+  girlsParty,
+  greedyGirl,
+  rocketFly,
+  partyBanners,
+  roomEventsBanners,
+  roomEvents,
+  // GCloud game pages (2026-12-11, shared H5 + live GCloud API):
+  // Chess lobby + board, Ludo lobby, Uno lobby + board. These live
+  // ONLY in the shared public GCS bucket — the Worker cannot sign
+  // them (not in H5_PAGE_KEYS), so they load direct from GCS with
+  // ?api=<GCloud API base> (see _loadPage).
+  chessLobby,
+  chess,
+  ludoLobby,
+  unoLobby,
+  uno,
+  // Worker-backed H5 pages: live in this app's R2 + H5_PAGE_KEYS, so
+  // they load through the signed-R2 flow below (same-origin Worker
+  // API, ?userId=&token=). The app's native screens stay as fallback.
+  cp,
+  familyDetail,
+  familyMembers,
+  familyMonthlyRanking,
+  familyRooms,
+  topFamilies,
+  weeklySignin,
+  ranking,
+  roomGiftRanking,
+  wishingWell,
+  giftUpload,
+}
 
 /// Resolves an [H5Page] to its backend URL.
 ///
@@ -28,6 +62,69 @@ class H5Urls {
   const H5Urls._();
 
   static String get base => decodeHidden(kHiddenAssetBaseFragments);
+
+  /// Live GCloud game API (2026-12-11): the shared H5 game pages
+  /// (Chess / Ludo / Uno) fetch this base from their `?api=` param.
+  /// Public, unauthenticated Cloud Run URL — same class as the public
+  /// GCS bucket URL hardcoded below, not the hidden Worker address.
+  static const String gcloudApiBase =
+      'https://h5-games-api-707253591834.us-central1.run.app';
+
+  /// Pages that load direct from the shared public GCS bucket (never
+  /// through a signed R2 URL): the room-events pages (2026-12-10) and
+  /// the GCloud game pages (2026-12-11). The files live only in the
+  /// shared bucket, not in this app's private R2.
+  static bool isDirectGcs(H5Page page) {
+    return switch (page) {
+      H5Page.roomEventsBanners ||
+      H5Page.roomEvents ||
+      H5Page.chessLobby ||
+      H5Page.chess ||
+      H5Page.ludo ||
+      H5Page.ludoLobby ||
+      H5Page.unoLobby ||
+      H5Page.uno => true,
+      _ => false,
+    };
+  }
+
+  /// GCloud game pages: load direct from GCS with ?api=<GCloud base>
+  /// (Chess / Ludo / Uno — lobby + board). The Ludo board moved here
+  /// from the signed-R2 flow: the R2 copy is the old Worker version,
+  /// the GCS copy is the new GCloud board.
+  static bool isGcloudGame(H5Page page) {
+    return switch (page) {
+      H5Page.chessLobby ||
+      H5Page.chess ||
+      H5Page.ludo ||
+      H5Page.ludoLobby ||
+      H5Page.unoLobby ||
+      H5Page.uno => true,
+      _ => false,
+    };
+  }
+
+  /// Worker-backed H5 pages that read `userId` + `token` from the URL
+  /// query (their own contract — same as the room-events pages):
+  /// CP / Family / Weekly / Ranking / Wishing Well / Room gift
+  /// ranking. _loadPage appends both for these pages only; the
+  /// bridge-driven pages (VIP / Store / Girls Party / Greedy Girl)
+  /// never get them.
+  static bool needsWorkerAuth(H5Page page) {
+    return switch (page) {
+      H5Page.cp ||
+      H5Page.familyDetail ||
+      H5Page.familyMembers ||
+      H5Page.familyMonthlyRanking ||
+      H5Page.familyRooms ||
+      H5Page.topFamilies ||
+      H5Page.weeklySignin ||
+      H5Page.ranking ||
+      H5Page.roomGiftRanking ||
+      H5Page.wishingWell => true,
+      _ => false,
+    };
+  }
 
   /// R2 key of the page (no leading slash). The app mints a signed URL
   /// for this key before loading the page — the link is never hardcoded.
@@ -42,21 +139,34 @@ class H5Urls {
       H5Page.partyBanners => 'party-banners.html',
       H5Page.roomEventsBanners => 'room-events-banners.html',
       H5Page.roomEvents => 'room-events.html',
+      H5Page.chessLobby => 'chess-lobby.html',
+      H5Page.chess => 'chess.html',
+      H5Page.ludoLobby => 'ludo-lobby.html',
+      H5Page.unoLobby => 'uno-lobby.html',
+      H5Page.uno => 'uno.html',
+      H5Page.cp => 'cp.html',
+      H5Page.familyDetail => 'family-detail.html',
+      H5Page.familyMembers => 'family-members.html',
+      H5Page.familyMonthlyRanking => 'family-monthly-ranking.html',
+      H5Page.familyRooms => 'family-rooms.html',
+      H5Page.topFamilies => 'top-families.html',
+      H5Page.weeklySignin => 'weekly-signin.html',
+      H5Page.ranking => 'ranking.html',
+      H5Page.roomGiftRanking => 'room-gift-ranking.html',
+      H5Page.wishingWell => 'wishing-well.html',
+      H5Page.giftUpload => 'gift-upload.html',
     };
   }
 
   static String urlFor(H5Page page) {
     final String t = DateTime.now().millisecondsSinceEpoch.toString();
-    // Room events pages (2026-12-10): live in the shared public
-    // bucket, NOT in this app's private R2 — load them direct from
-    // GCS, never through a signed R2 URL (the keys do not exist in
-    // this app's bucket, so signing would fail and the banner would
-    // never load).
-    if (page == H5Page.roomEventsBanners) {
-      return 'https://storage.googleapis.com/darkvibex-h5/room-events-banners.html?t=$t';
-    }
-    if (page == H5Page.roomEvents) {
-      return 'https://storage.googleapis.com/darkvibex-h5/room-events.html?t=$t';
+    // Direct-GCS pages (2026-12-10 room events, 2026-12-11 GCloud
+    // games): the files live only in the shared public bucket, NOT
+    // in this app's private R2 — load them direct from GCS, never
+    // through a signed R2 URL (the keys do not exist in this app's
+    // bucket, so signing would fail and the page would never load).
+    if (isDirectGcs(page)) {
+      return 'https://storage.googleapis.com/darkvibex-h5/${keyFor(page)}?t=$t';
     }
     final String b = base;
     final String path = switch (page) {
@@ -67,9 +177,25 @@ class H5Urls {
       H5Page.greedyGirl => '/greedy-girl.html',
       H5Page.rocketFly => '/rocket-fly.html',
       H5Page.partyBanners => '/party-banners.html',
+      H5Page.cp => '/cp.html',
+      H5Page.familyDetail => '/family-detail.html',
+      H5Page.familyMembers => '/family-members.html',
+      H5Page.familyMonthlyRanking => '/family-monthly-ranking.html',
+      H5Page.familyRooms => '/family-rooms.html',
+      H5Page.topFamilies => '/top-families.html',
+      H5Page.weeklySignin => '/weekly-signin.html',
+      H5Page.ranking => '/ranking.html',
+      H5Page.roomGiftRanking => '/room-gift-ranking.html',
+      H5Page.wishingWell => '/wishing-well.html',
+      H5Page.giftUpload => '/gift-upload.html',
       // Unreachable: the direct-GCS branch above returns first.
       H5Page.roomEventsBanners => '/room-events-banners.html',
       H5Page.roomEvents => '/room-events.html',
+      H5Page.chessLobby => '/chess-lobby.html',
+      H5Page.chess => '/chess.html',
+      H5Page.ludoLobby => '/ludo-lobby.html',
+      H5Page.unoLobby => '/uno-lobby.html',
+      H5Page.uno => '/uno.html',
     };
     // Fresh load every time: H5 lives on the backend (R2) and must update
     // without a new APK. A timestamp makes each load a unique URL, so the
@@ -88,6 +214,22 @@ class H5Urls {
       H5Page.partyBanners => 'Party',
       H5Page.roomEventsBanners => 'Events',
       H5Page.roomEvents => 'Events',
+      H5Page.chessLobby => 'Chess',
+      H5Page.chess => 'Chess',
+      H5Page.ludoLobby => 'Ludo',
+      H5Page.unoLobby => 'Uno',
+      H5Page.uno => 'Uno',
+      H5Page.cp => 'CP',
+      H5Page.familyDetail => 'Family',
+      H5Page.familyMembers => 'Family',
+      H5Page.familyMonthlyRanking => 'Family',
+      H5Page.familyRooms => 'Family',
+      H5Page.topFamilies => 'Top Families',
+      H5Page.weeklySignin => 'Weekly Sign-in',
+      H5Page.ranking => 'Rankings',
+      H5Page.roomGiftRanking => 'Room Gift Ranking',
+      H5Page.wishingWell => 'Wishing Well',
+      H5Page.giftUpload => 'Gift Upload',
     };
   }
 }
@@ -111,6 +253,7 @@ class H5WebView extends StatefulWidget {
     this.queryParams,
     this.onBannersMessage,
     this.onEventBannersMessage,
+    this.onRankingMessage,
     this.horizontalGestures = false,
   });
 
@@ -133,6 +276,13 @@ class H5WebView extends StatefulWidget {
   /// the caller routes them (event page full screen / room / external
   /// URL) and closes the events page on `{action:'close'}`.
   final ValueChanged<Map<String, dynamic>>? onEventBannersMessage;
+
+  /// Ranking row taps (ranking.html, 2026-12-11): the page posts
+  /// `{action:'openRoom', room_id, ...}` / `{action:'openProfile',
+  /// user_id, ...}` on the `DvxRanking` JS channel and the caller
+  /// routes them (open the room / the user profile). Anonymous rows
+  /// are never tappable in the page, same as the native screen.
+  final ValueChanged<Map<String, dynamic>>? onRankingMessage;
 
   /// Let horizontal drags reach the WebView (Tinni T5, 2026-12-11):
   /// the banner carousels sit inside a PageView (Party = page 0) and
@@ -270,6 +420,24 @@ class H5WebViewState extends State<H5WebView> {
         },
       );
     }
+    if (widget.page == H5Page.ranking) {
+      // Ranking page (2026-12-11): row taps come back on the
+      // DvxRanking channel as JSON; the caller routes them to the
+      // room / profile, same as the native RankingScreen's row taps.
+      controller.addJavaScriptChannel(
+        'DvxRanking',
+        onMessageReceived: (JavaScriptMessage message) {
+          try {
+            final decoded = jsonDecode(message.message);
+            if (decoded is Map<String, dynamic>) {
+              widget.onRankingMessage?.call(decoded);
+            }
+          } catch (_) {
+            // Ignore malformed ranking messages.
+          }
+        },
+      );
+    }
     if ((widget.page == H5Page.girlsParty ||
             widget.page == H5Page.greedyGirl) &&
         widget.state != null) {
@@ -295,6 +463,37 @@ class H5WebViewState extends State<H5WebView> {
   /// before reporting the error.
   Future<void> _loadPage() async {
     _loadAttempts++;
+    // GCloud game pages (2026-12-11): direct GCS load with the live
+    // GCloud API base. The pages read `?api=&room=&user=&name=&token=`
+    // themselves (Chess/Ludo/Uno lobby + board contract) and call the
+    // GCloud API with the token as Bearer. `app=tinni` tells the
+    // shared page which app opened it (coin amounts differ per app).
+    // The token rides in the query here because the pages need it to
+    // build their own Authorization header — same as the room-events
+    // branch below, which the Worker itself also accepts (?token=).
+    if (H5Urls.isGcloudGame(widget.page)) {
+      final String t = DateTime.now().millisecondsSinceEpoch.toString();
+      final String? token = BackendApi.sessionToken;
+      final AppState? state = widget.state;
+      final Uri url = Uri.parse(H5Urls.urlFor(widget.page)).replace(
+        queryParameters: <String, String>{
+          't': t,
+          'api': H5Urls.gcloudApiBase,
+          'app': 'tinni',
+          if (state != null && state.userId.trim().isNotEmpty)
+            'user': state.userId.trim(),
+          if (state != null && state.displayName.trim().isNotEmpty)
+            'name': state.displayName.trim(),
+          if (token != null && token.trim().isNotEmpty)
+            'token': token.trim(),
+          ...?widget.queryParams,
+        },
+      );
+      final controller = _controller;
+      if (controller == null || !mounted) return;
+      controller.loadRequest(url);
+      return;
+    }
     // Room events pages (2026-12-10): direct GCS load, no signed R2
     // URL — the files live only in the shared public bucket. The page
     // fetches owner banners from `?api=` (this app's Worker origin)
@@ -342,6 +541,19 @@ class H5WebViewState extends State<H5WebView> {
       queryParameters: <String, String>{
         ...signedUri.queryParameters,
         't': t,
+        // Worker-backed H5 pages (CP / Family / Ranking / Weekly /
+        // Wishing Well / Room gift ranking) read `userId` + `token`
+        // from the query — their own contract; the pages fetch the
+        // Worker API same-origin with that token. Bridge-driven
+        // pages (VIP / Store / Girls Party / Greedy Girl) never get
+        // them — their data comes through the app bridges instead.
+        if (H5Urls.needsWorkerAuth(widget.page)) ...{
+          if (widget.state != null &&
+              widget.state!.userId.trim().isNotEmpty)
+            'userId': widget.state!.userId.trim(),
+          if (token != null && token.trim().isNotEmpty)
+            'token': token.trim(),
+        },
         ...?widget.queryParams,
       },
     );
@@ -856,6 +1068,7 @@ class H5WebViewScreen extends StatefulWidget {
     this.state,
     this.queryParams,
     this.onEventBannersMessage,
+    this.onRankingMessage,
   });
 
   final H5Page page;
@@ -869,6 +1082,10 @@ class H5WebViewScreen extends StatefulWidget {
   /// Room events messages from the page (DvxEventBanners channel) —
   /// the events page posts `{action:'close'}` from its X button.
   final ValueChanged<Map<String, dynamic>>? onEventBannersMessage;
+
+  /// Ranking row taps from the page (DvxRanking channel) —
+  /// `{action:'openRoom'|'openProfile', ...}`.
+  final ValueChanged<Map<String, dynamic>>? onRankingMessage;
 
   @override
   State<H5WebViewScreen> createState() => _H5WebViewScreenState();
@@ -885,7 +1102,43 @@ class _H5WebViewScreenState extends State<H5WebViewScreen> {
         state: widget.state,
         queryParams: widget.queryParams,
         onEventBannersMessage: widget.onEventBannersMessage,
+        onRankingMessage: widget.onRankingMessage,
       ),
+    );
+  }
+}
+
+/// Opens an H5 page full-screen; if the page itself fails to load,
+/// pops it and opens the native screen instead — the bundled app
+/// version is kept as backup (the H5WebViewScreen.onLoadError
+/// contract). The H5 page is the primary view; the native screen is
+/// only the fallback, never the other way round.
+Future<void> openH5WithNativeFallback({
+  required BuildContext context,
+  required H5Page page,
+  required AppState state,
+  Map<String, String>? queryParams,
+  required WidgetBuilder fallback,
+}) async {
+  var failed = false;
+  await NavGuard.push<void>(
+    context,
+    MaterialPageRoute<void>(
+      builder: (h5Context) => H5WebViewScreen(
+        page: page,
+        state: state,
+        queryParams: queryParams,
+        onLoadError: () {
+          failed = true;
+          if (h5Context.mounted) Navigator.of(h5Context).pop();
+        },
+      ),
+    ),
+  );
+  if (failed && context.mounted) {
+    await NavGuard.push<void>(
+      context,
+      MaterialPageRoute<void>(builder: fallback),
     );
   }
 }

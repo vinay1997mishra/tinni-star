@@ -1134,16 +1134,82 @@ class _RoomsHomeState extends State<_RoomsHome> {
     BuildContext context, {
     int initialTab = 1,
   }) async {
-    final room = await NavGuard.push<RoomSummary>(context, 
-      MaterialPageRoute<RoomSummary>(
-        builder: (_) => RankingScreen(
+    // H5 rankings first (2026-12-11, shared H5 + Worker API via
+    // signed R2): same tabs as the native screen (Room / Send gifts /
+    // Charm / Game — initialTab maps 1:1). Row taps come back on the
+    // DvxRanking channel: a room row opens that room (the native
+    // screen's return contract), a user row opens the profile.
+    // H5 load failure falls back to the native RankingScreen.
+    RoomSummary? picked;
+    var h5Failed = false;
+    await NavGuard.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (h5Context) => H5WebViewScreen(
+          page: H5Page.ranking,
           state: state,
-          initialTab: initialTab,
+          queryParams: <String, String>{
+            'initialTab': initialTab.toString(),
+          },
+          onRankingMessage: (msg) {
+            final action = (msg['action'] ?? '').toString();
+            if (action == 'openRoom') {
+              final roomId = (msg['room_id'] ?? '').toString();
+              if (roomId.isEmpty) return;
+              RoomSummary? found;
+              for (final room in state.rooms) {
+                if (room.id == roomId) {
+                  found = room;
+                  break;
+                }
+              }
+              if (found == null) return;
+              picked = found;
+              if (h5Context.mounted) Navigator.of(h5Context).pop();
+            } else if (action == 'openProfile') {
+              final userId = (msg['user_id'] ?? '').toString();
+              // Anonymous rows are never tappable (same as the native
+              // screen): an anonymous row must not open the profile.
+              final isAnonymous = msg['is_anonymous'] == 1 ||
+                  msg['is_anonymous']?.toString() == '1';
+              if (userId.isEmpty || isAnonymous) return;
+              if (!h5Context.mounted) return;
+              unawaited(
+                NavGuard.push<void>(
+                  h5Context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => PublicProfileScreen(
+                      state: state,
+                      userId: userId,
+                    ),
+                  ),
+                ),
+              );
+            }
+          },
+          onLoadError: () {
+            h5Failed = true;
+            if (h5Context.mounted) Navigator.of(h5Context).pop();
+          },
         ),
       ),
     );
-    if (!mounted || room == null) return;
-    _openRoom(room);
+    if (!mounted) return;
+    if (h5Failed) {
+      final room = await NavGuard.push<RoomSummary>(
+        context,
+        MaterialPageRoute<RoomSummary>(
+          builder: (_) => RankingScreen(
+            state: state,
+            initialTab: initialTab,
+          ),
+        ),
+      );
+      if (room == null) return;
+      _openRoom(room);
+      return;
+    }
+    if (picked != null) _openRoom(picked!);
   }
 
   Future<void> _createRoom(BuildContext context) async {
@@ -1520,11 +1586,11 @@ class _RoomsHomeState extends State<_RoomsHome> {
                             .toList(growable: false),
                         avatarHeaders: state.backend.fileHeaders,
                         fallbackIcon: Icons.groups_rounded,
-                        onTap: () => NavGuard.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => TopFamiliesScreen(state: state),
-                          ),
+                        onTap: () => openH5WithNativeFallback(
+                          context: context,
+                          page: H5Page.topFamilies,
+                          state: state,
+                          fallback: (_) => TopFamiliesScreen(state: state),
                         ),
                       ),
                     ),
@@ -1940,11 +2006,14 @@ class _RoomsHomeState extends State<_RoomsHome> {
         'Weekly CP',
         'Couple ranking, intimacy and heartbeat activities',
         Icons.favorite_rounded,
-        () => NavGuard.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => CpRankingScreen(state: state),
-          ),
+        // H5 CP page first (2026-12-11, shared H5 + Worker API via
+        // signed R2); the native CpRankingScreen is the fallback
+        // when the H5 page fails to load.
+        () => openH5WithNativeFallback(
+          context: context,
+          page: H5Page.cp,
+          state: state,
+          fallback: (_) => CpRankingScreen(state: state),
         ),
       ),
       (
@@ -1965,11 +2034,14 @@ class _RoomsHomeState extends State<_RoomsHome> {
         'Family Party',
         'Family sign-in, contribution and group activities',
         Icons.groups_rounded,
-        () => NavGuard.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => TopFamiliesScreen(state: state),
-          ),
+        // H5 Top Families page first (2026-12-11, shared H5 +
+        // Worker API via signed R2); the native TopFamiliesScreen
+        // is the fallback when the H5 page fails to load.
+        () => openH5WithNativeFallback(
+          context: context,
+          page: H5Page.topFamilies,
+          state: state,
+          fallback: (_) => TopFamiliesScreen(state: state),
         ),
       ),
     ];
@@ -2103,6 +2175,35 @@ class _DiscoverHome extends StatefulWidget {
 class _DiscoverHomeState extends State<_DiscoverHome> {
   String query = '';
 
+  /// Opens a game lobby from Discover (2026-12-11, shared H5 + live
+  /// GCloud API): Ludo / Chess / Uno lobby pages. The user's own
+  /// room (when they have one) rides along as `?room=` so a game can
+  /// start from the lobby; without one the lobby still renders.
+  void _openGameLobby(H5Page page) {
+    final state = widget.state;
+    String ownRoomId = '';
+    for (final room in state.rooms) {
+      if (room.ownerUserId == state.userId) {
+        ownRoomId = room.id;
+        break;
+      }
+    }
+    unawaited(
+      NavGuard.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => H5WebViewScreen(
+            page: page,
+            state: state,
+            queryParams: <String, String>{
+              if (ownRoomId.isNotEmpty) 'room': ownRoomId,
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final q = query.trim().toLowerCase();
@@ -2179,6 +2280,68 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
                   EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             ),
           ),
+          // Games (2026-12-11, shared H5 + live GCloud API): the
+          // lobbies live here in Discover; the boards open from
+          // inside a room (Games sheet). The lobby gets the user's
+          // own room when they have one, so Random Match can start
+          // a game; without a room the lobby still shows and the
+          // board asks to open from a room.
+          if (q.isEmpty) ...[
+            const SizedBox(height: 16),
+            const Text(
+              'Games',
+              style: TextStyle(
+                color: Color(0xFF2A2140),
+                fontSize: 17,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 92,
+              child: Row(
+                children: [
+                  for (final game in <(String, String, H5Page)>[
+                    ('🎲', 'Ludo', H5Page.ludoLobby),
+                    ('♞', 'Chess', H5Page.chessLobby),
+                    ('🃏', 'Uno', H5Page.unoLobby),
+                  ])
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Material(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          child: InkWell(
+                            key: Key('discover-game-${game.$2.toLowerCase()}'),
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => _openGameLobby(game.$3),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  game.$1,
+                                  style: const TextStyle(fontSize: 30),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  game.$2,
+                                  style: const TextStyle(
+                                    color: Color(0xFF2A2140),
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
           if (trending.isNotEmpty) ...[
             const SizedBox(height: 16),
             const Text(

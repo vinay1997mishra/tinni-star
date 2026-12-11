@@ -2593,15 +2593,23 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   Future<void> _openRoomGiftRanking({String initialPeriod = 'day'}) async {
     if (!mounted) return;
-    await NavGuard.push<void>(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => RoomGiftRankingScreen(
-          roomId: widget.room.id,
-          roomName: roomName,
-          backend: widget.state.backend,
-          initialPeriod: initialPeriod,
-        ),
+    // H5 room gift ranking first (2026-12-11, shared H5 + Worker
+    // API via signed R2); the native RoomGiftRankingScreen is the
+    // fallback when the H5 page fails to load.
+    await openH5WithNativeFallback(
+      context: context,
+      page: H5Page.roomGiftRanking,
+      state: widget.state,
+      queryParams: <String, String>{
+        'roomId': widget.room.id,
+        'roomName': roomName,
+        'initialPeriod': initialPeriod,
+      },
+      fallback: (_) => RoomGiftRankingScreen(
+        roomId: widget.room.id,
+        roomName: roomName,
+        backend: widget.state.backend,
+        initialPeriod: initialPeriod,
       ),
     );
   }
