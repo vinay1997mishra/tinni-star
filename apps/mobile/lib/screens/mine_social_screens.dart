@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../app/app_state.dart';
+import '../h5/h5_page.dart';
 import '../infra/backend_api.dart';
 import '../infra/device_info.dart';
 import '../infra/family_rules.dart';
@@ -1962,10 +1963,14 @@ class _CpScreenState extends State<CpScreen> {
           ),
           IconButton(
             tooltip: 'CP Ranking',
-            onPressed: () => NavGuard.push(context, 
-              MaterialPageRoute<void>(
-                builder: (_) => CpRankingScreen(state: widget.state),
-              ),
+            // H5 CP page first (2026-12-11, shared H5 + Worker API
+            // via signed R2); the native CpRankingScreen is the
+            // fallback when the H5 page fails to load.
+            onPressed: () => openH5WithNativeFallback(
+              context: context,
+              page: H5Page.cp,
+              state: widget.state,
+              fallback: (_) => CpRankingScreen(state: widget.state),
             ),
             icon: const Icon(Icons.leaderboard_rounded),
           ),

@@ -41,10 +41,58 @@ class _GamesScreenState extends State<GamesScreen> {
     required int playerCount,
     String? colorPair,
   }) async {
+    // GCloud Ludo board (2026-12-11): the shared H5 board on GCS,
+    // with the live GCloud API + this room + this user. The player
+    // count / colour pair picked above actually reach the board now
+    // (they used to be dropped — the board always opened default).
+    final roomId = widget.roomId?.trim() ?? '';
     await NavGuard.push<void>(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => const H5WebViewScreen(page: H5Page.ludo),
+        builder: (_) => H5WebViewScreen(
+          page: H5Page.ludo,
+          state: widget.state,
+          queryParams: <String, String>{
+            if (roomId.isNotEmpty) 'room': roomId,
+            'player_count': playerCount.toString(),
+            if (colorPair != null && colorPair.isNotEmpty)
+              'color_pair': colorPair,
+          },
+        ),
+      ),
+    );
+  }
+
+  /// GCloud Chess lobby (2026-12-11): lobby first (type + variant +
+  /// Random/Invite), the board opens from there. Same shared H5 +
+  /// live GCloud API as Ludo.
+  Future<void> _openChess() async {
+    final roomId = widget.roomId?.trim() ?? '';
+    await NavGuard.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => H5WebViewScreen(
+          page: H5Page.chessLobby,
+          state: widget.state,
+          queryParams: <String, String>{if (roomId.isNotEmpty) 'room': roomId},
+        ),
+      ),
+    );
+  }
+
+  /// GCloud Uno lobby (2026-12-11): lobby first (Create / Random /
+  /// Join by code), the board opens from there. Same shared H5 +
+  /// live GCloud API as Ludo.
+  Future<void> _openUno() async {
+    final roomId = widget.roomId?.trim() ?? '';
+    await NavGuard.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => H5WebViewScreen(
+          page: H5Page.unoLobby,
+          state: widget.state,
+          queryParams: <String, String>{if (roomId.isNotEmpty) 'room': roomId},
+        ),
       ),
     );
   }
@@ -252,6 +300,28 @@ class _GamesScreenState extends State<GamesScreen> {
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: _openLudo,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              key: const Key('open-chess'),
+              leading: const Text('♞', style: TextStyle(fontSize: 32)),
+              title: const Text('Chess'),
+              subtitle: const Text('Classical • Blitz • Rapid • 6 variants'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _openChess,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              key: const Key('open-uno'),
+              leading: const Text('🃏', style: TextStyle(fontSize: 32)),
+              title: const Text('Uno'),
+              subtitle: const Text('Create • Random match • Join by code'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _openUno,
             ),
           ),
         ],

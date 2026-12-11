@@ -829,11 +829,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   // Wrong, 2026-11-24) — the same v9 page the Party tab
                   // opens. The old FamilyScreen stays in the repo,
                   // unwired; it is no longer opened from anywhere.
-                  onTap: () => NavGuard.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => TopFamiliesScreen(state: state),
-                    ),
+                  // H5 Top Families page first (2026-12-11, shared H5
+                  // + Worker API via signed R2); the native
+                  // TopFamiliesScreen is the fallback.
+                  onTap: () => openH5WithNativeFallback(
+                    context: context,
+                    page: H5Page.topFamilies,
+                    state: state,
+                    fallback: (_) => TopFamiliesScreen(state: state),
                   ),
                 ),
               ]),
