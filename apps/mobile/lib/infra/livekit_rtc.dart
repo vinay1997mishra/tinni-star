@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart';
 
 import '../ui/tinni_style.dart';
+import 'backend_api.dart';
 import 'backend_http.dart';
 import 'realtime.dart';
 
@@ -256,6 +257,7 @@ class LiveKitRtcAdapter implements RtcAdapter {
     request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_authToken');
     final device = deviceKey.trim();
     if (device.isNotEmpty) request.headers.set('x-device-id', device);
+    request.headers.set('x-app-id', BackendApi.appId);
     request.write(jsonEncode(<String, dynamic>{'room_id': roomId}));
     final response = await closeBackendRequest(request);
     final raw = await readBackendResponse(response);

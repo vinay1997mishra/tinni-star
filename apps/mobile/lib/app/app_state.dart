@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../call/call_ringtone.dart';
 import '../i18n/tinnistar_localization.dart';
 import '../infra/backend_api.dart';
+import '../infra/display_cache.dart';
 import '../infra/live_socket.dart';
 import '../infra/local_message_cache.dart';
 import '../infra/session_token_store.dart';
@@ -121,6 +122,9 @@ class AppState extends ChangeNotifier {
   static const String _deviceKeyPref = 'tinnistar.device_key';
 
   final BackendApi backend = const BackendApi();
+
+  /// DP/naam/settings ka permanent phone cache (app delete tak).
+  final DisplayCache displayCache = DisplayCache();
 
   String userId = '91000001';
   String publicId = '9100001';
@@ -371,6 +375,19 @@ class AppState extends ChangeNotifier {
     final savedUserId = prefs.getString(_sessionUserIdKey)?.trim() ?? '';
     if (savedUserId.isEmpty || provider.isEmpty) return false;
 
+    // Phone cache se naam/DP turant dikhao; server fresh aakar
+    // _applySession me overwrite kar dega. Offline par cache hi final.
+    try {
+      displayCache.bindSession(savedUserId);
+      final cached = await displayCache.read('profile');
+      final cachedName = cached?['displayName']?.toString().trim() ?? '';
+      if (cachedName.isNotEmpty) displayName = cachedName;
+      final cachedDp = cached?['dpMediaKey']?.toString().trim() ?? '';
+      if (cachedDp.isNotEmpty) avatarKey = cachedDp;
+    } catch (_) {
+      // Cache best-effort hai; session restore isse kabhi nahi rukta.
+    }
+
     if (token.isNotEmpty) {
       BackendApi.sessionToken = token;
 
@@ -532,7 +549,24 @@ class AppState extends ChangeNotifier {
         return false;
       }
       authProvider = 'google';
-      await _persistSession();
+      // Server-fresh naam/DP/settings permanent phone cache me save.
+    // Coins/diamond/ID cache me kabhi nahi jaate (allowlist + strip).
+    try {
+      displayCache.bindSession(userId);
+      unawaited(
+        displayCache
+            .saveFromServer(<String, dynamic>{
+              'displayName': displayName,
+              'dpMediaKey': avatarKey,
+              'bio': bio,
+              'settings': <String, dynamic>{
+                'language': languagePreference.value,
+              },
+            })
+            .catchError((Object _) => <String, dynamic>{}),
+      );
+    } catch (_) {}
+    await _persistSession();
       return true;
     } on GoogleSignInException catch (error) {
       authError = _googleSignInErrorMessage(error);
@@ -977,6 +1011,9 @@ class AppState extends ChangeNotifier {
     // Audit fix 2026-12-06 (§5.2 #15): close every live socket channel
     // on sign-out so no socket stays open under the old session.
     await LiveSocket.instance.disconnectAll();
+    // Display cache delete NAHI hota — sirf access band; wahi user
+    // wapas login kare to saved naam/DP turant milta hai.
+    displayCache.unbindSession();
     await _clearPersistedSession();
     sessionToken = null;
     BackendApi.sessionToken = null;

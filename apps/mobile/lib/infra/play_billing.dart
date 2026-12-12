@@ -52,6 +52,13 @@ class PlayBillingService {
     PlayPack(productId: 'coins_500000', coins: 500000, usdLabel: '\$10'),
   ];
 
+  /// Ludo One Time Offer product (2026-12-12). Non-consumable,
+  /// USD 0.20 in Play Console. Until the product exists there, every
+  /// offer buy honestly reports unavailable — never a fake success.
+  /// Amounts are server-side only (Tinni: 20,000 game tokens + cow
+  /// dice + 20,000 coins); the app never credits anything itself.
+  static const String offerProductId = 'ludo_one_time_offer';
+
   static const Set<String> productIds = <String>{
     'coins_50000',
     'coins_100000',
@@ -178,6 +185,44 @@ class PlayBillingService {
           // False on purpose: the purchase is completed only after the
           // server verifies the token and credits the coins.
           autoConsume: false,
+        ),
+        const Duration(seconds: 10),
+        () => false,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Starts the One Time Offer purchase. Returns true only when Play
+  /// accepted the flow; false when billing is unavailable or the
+  /// product does not exist in Play yet. The purchase is NOT
+  /// completed here — the server verifies and credits first, then
+  /// [complete] acknowledges the non-consumable. Never throws.
+  Future<bool> buyOffer(String productId) async {
+    try {
+      final isAvailable = await _timeout(
+        _store.isAvailable(),
+        const Duration(seconds: 5),
+        () => false,
+      );
+      if (!isAvailable) return false;
+      final response = await _timeout(
+        _store.queryProductDetails(<String>{productId}),
+        const Duration(seconds: 10),
+        () => ProductDetailsResponse(
+          productDetails: const <ProductDetails>[],
+          notFoundIDs: const <String>[],
+        ),
+      );
+      ProductDetails? details;
+      for (final item in response.productDetails) {
+        if (item.id == productId) details = item;
+      }
+      if (details == null) return false;
+      return await _timeout(
+        _store.buyNonConsumable(
+          purchaseParam: PurchaseParam(productDetails: details),
         ),
         const Duration(seconds: 10),
         () => false,

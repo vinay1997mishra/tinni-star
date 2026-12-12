@@ -23,6 +23,7 @@ dependencies:
   device_info_plus: ^13.0.0
   just_audio: ^0.10.5
   path_provider: ^2.1.5
+  crypto: ^3.0.6
   shared_preferences: ^2.5.5
   # Session token secure storage (audit fix 2026-12-06): the login token
   # lives in the platform Keystore/Keychain, never plaintext in prefs.

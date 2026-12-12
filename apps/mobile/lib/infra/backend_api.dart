@@ -12,6 +12,35 @@ import 'backend_http.dart';
 class BackendApi {
   const BackendApi();
 
+  /// This build is one app only; every request carries it so a backend
+  /// can never route this client's data into another app.
+  static const String appId = 'tinni';
+
+  static final RegExp _moneyPath = RegExp(
+    r'(gifts/send|/bet|purchase|claim|red-envelope|lucky-pouch|'
+    r'weekly-signin|daily-reward|withdraw|exchange|convert|transfer|'
+    r'family/wallet/send|play/verify|lucky-game/[^/]+/join)',
+  );
+
+  static bool isMoneyPath(String path) => _moneyPath.hasMatch(path);
+
+  /// Money POSTs always carry an idempotency key: an existing caller
+  /// key is kept (same action retry = same key), otherwise one is
+  /// generated for this attempt. Non-money requests are untouched.
+  static Map<String, dynamic>? withIdempotency(
+    String method,
+    String path,
+    Map<String, dynamic>? body, {
+    String? idempotencyKey,
+  }) {
+    if (method != 'POST' || !isMoneyPath(path)) return body;
+    if (body != null && body['idempotency_key'] != null) return body;
+    return <String, dynamic>{
+      ...?body,
+      'idempotency_key': idempotencyKey ?? _idempotencyKey(),
+    };
+  }
+
   /// Idempotency key (Wallet audit H1, 2026-11-22): one key per money
   /// attempt, so a retried transfer / gift send returns the original
   /// result instead of moving the money twice. Generated per call;
@@ -68,6 +97,7 @@ class BackendApi {
     }
     final device = deviceKey?.trim() ?? '';
     if (device.isNotEmpty) headers['x-device-id'] = device;
+    headers['x-app-id'] = appId;
     return headers;
   }
 
@@ -77,7 +107,9 @@ class BackendApi {
     Map<String, dynamic>? body,
     String? authToken,
     bool returnErrorBody = false,
+    String? idempotencyKey,
   }) async {
+    body = withIdempotency(method, path, body, idempotencyKey: idempotencyKey);
     if (!configured) return null;
     // Transport failures return null instead of throwing (full-app
     // audit 2026-11-20): every poller and action handler calls _json,
@@ -111,6 +143,7 @@ class BackendApi {
         // Real HttpClient always supports this; fakes may not.
       }
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.headers.set('x-app-id', appId);
       final device = deviceKey?.trim() ?? '';
       if (device.isNotEmpty) request.headers.set('x-device-id', device);
       final bearer = authToken ?? sessionToken;
@@ -238,6 +271,7 @@ class BackendApi {
       );
       final device = deviceKey?.trim() ?? '';
       if (device.isNotEmpty) request.headers.set('x-device-id', device);
+      request.headers.set('x-app-id', appId);
       request.headers.set('x-file-key', key);
       request.headers.contentType = ContentType.parse(contentType);
       request.add(bytes);
@@ -273,6 +307,7 @@ class BackendApi {
       );
       final device = deviceKey?.trim() ?? '';
       if (device.isNotEmpty) request.headers.set('x-device-id', device);
+      request.headers.set('x-app-id', appId);
       request.headers.set('x-file-key', key);
       request.headers.contentType = ContentType.parse(contentType);
       request.add(bytes);
