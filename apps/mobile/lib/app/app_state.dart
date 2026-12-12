@@ -30,6 +30,10 @@ class RoomSummary {
     this.partyMode = 'Friends-making Party',
     this.roomMode = 'voice',
     this.vipOnlyLevel = 0,
+    this.pinPosition,
+    this.giftExp = 0,
+    this.rocketLevel = 0,
+    this.rocketLaunchedAt = 0,
   });
 
   final String id;
@@ -48,6 +52,88 @@ class RoomSummary {
   /// VIP-only entry threshold: 0 = open to everyone, 1 = VIP1+,
   /// 5 = VIP5+ (Vinay, 2026-11-20).
   final int vipOnlyLevel;
+
+  /// Owner Panel room pin (Mr. Wrong, 2026-12-12): fixed 1-based
+  /// position in the Party room list, or null when not pinned.
+  final int? pinPosition;
+
+  /// Today's room gifting total from the server (`sending_exp`):
+  /// normal gifts at full value, Lucky gifts at their 20% social
+  /// value — the same total the room ranking uses.
+  final int giftExp;
+
+  /// Rocket boost priority among unpinned rooms (existing rule).
+  final int rocketLevel;
+  final int rocketLaunchedAt;
+
+  /// Party/Discover visibility (Mr. Wrong, 2026-12-12): only a
+  /// completely empty room is hidden, pinned or not. Ordinary users
+  /// inside are enough to show the room; owner/admin presence is
+  /// not required. (The Party grid already filtered online > 0
+  /// before this; the shared helper keeps pin rooms on the same
+  /// rule.)
+  bool get showsInPartyList => online > 0;
+
+  /// Unpinned rank score: gifting + people together. One online user
+  /// counts 2000, matching the server's room_experience.
+  int get partyScore => giftExp + online * 2000;
+}
+
+/// Shared Party/Discover room ordering (Mr. Wrong, 2026-12-12):
+/// pinned rooms sit at their exact fixed number no matter how many
+/// users or how much gifting they have; unpinned rooms fill the
+/// remaining slots by gifting + online score (rocket boost first,
+/// as before), or newest-first when [newest] is set. Completely
+/// empty rooms are hidden. A pin number larger
+/// than the number of listed rooms lands at the end.
+List<RoomSummary> orderPartyRooms(
+  Iterable<RoomSummary> rooms, {
+  bool newest = false,
+  bool applyPins = true,
+}) {
+  final visible = rooms.where((room) => room.showsInPartyList).toList();
+  int compareUnpinned(RoomSummary a, RoomSummary b) {
+    if (newest) return b.id.compareTo(a.id);
+    final byRocket = b.rocketLevel.compareTo(a.rocketLevel);
+    if (byRocket != 0) return byRocket;
+    if (a.rocketLevel > 0 && b.rocketLevel > 0) {
+      final byLaunch = b.rocketLaunchedAt.compareTo(a.rocketLaunchedAt);
+      if (byLaunch != 0) return byLaunch;
+    }
+    final byScore = b.partyScore.compareTo(a.partyScore);
+    if (byScore != 0) return byScore;
+    final byOnline = b.online.compareTo(a.online);
+    if (byOnline != 0) return byOnline;
+    return b.id.compareTo(a.id);
+  }
+
+  if (!applyPins) {
+    return visible..sort(compareUnpinned);
+  }
+  final pinnedByPosition = <int, RoomSummary>{};
+  final rest = <RoomSummary>[];
+  for (final room in visible) {
+    final position = room.pinPosition;
+    if (position != null && position >= 1) {
+      pinnedByPosition[position] = room;
+    } else {
+      rest.add(room);
+    }
+  }
+  rest.sort(compareUnpinned);
+  final ordered = <RoomSummary>[];
+  var restIndex = 0;
+  for (var slot = 1; slot <= visible.length; slot++) {
+    final pinned = pinnedByPosition.remove(slot);
+    if (pinned != null) {
+      ordered.add(pinned);
+    } else if (restIndex < rest.length) {
+      ordered.add(rest[restIndex++]);
+    }
+  }
+  final beyond = pinnedByPosition.values.toList()
+    ..sort((a, b) => (a.pinPosition ?? 0).compareTo(b.pinPosition ?? 0));
+  return [...ordered, ...beyond];
 }
 
 class DirectMessage {
@@ -1797,6 +1883,8 @@ class AppState extends ChangeNotifier {
       ownerUserId: room.ownerUserId, online: room.online,
       seatCount: room.seatCount, avatarKey: key, partyMode: room.partyMode,
       roomMode: room.roomMode, vipOnlyLevel: room.vipOnlyLevel,
+      pinPosition: room.pinPosition, giftExp: room.giftExp,
+      rocketLevel: room.rocketLevel, rocketLaunchedAt: room.rocketLaunchedAt,
     );
     notifyListeners();
   }
@@ -1825,6 +1913,7 @@ class AppState extends ChangeNotifier {
         partyMode: decoded['partyMode']?.toString() ?? 'Friends-making Party',
         roomMode: decoded['roomMode']?.toString() ?? 'voice',
         vipOnlyLevel: int.tryParse(decoded['vipOnlyLevel']?.toString() ?? '') ?? 0,
+        pinPosition: int.tryParse(decoded['pinPosition']?.toString() ?? ''),
       );
     } catch (_) {
       await preferences.remove(_ownedRoomCacheKey);
@@ -1849,6 +1938,7 @@ class AppState extends ChangeNotifier {
         'partyMode': room.partyMode,
         'roomMode': room.roomMode,
         'vipOnlyLevel': room.vipOnlyLevel,
+        'pinPosition': room.pinPosition,
       }),
     );
   }
@@ -1883,6 +1973,12 @@ class AppState extends ChangeNotifier {
         partyMode: row['party_mode']?.toString() ?? 'Friends-making Party',
         roomMode: row['room_mode']?.toString() ?? 'voice',
         vipOnlyLevel: int.tryParse(row['vip_only']?.toString() ?? '') ?? 0,
+        pinPosition: int.tryParse(row['pin_position']?.toString() ?? ''),
+        giftExp: int.tryParse(row['sending_exp']?.toString() ?? '') ?? 0,
+        rocketLevel:
+            int.tryParse(row['rocket_launch_level']?.toString() ?? '') ?? 0,
+        rocketLaunchedAt:
+            int.tryParse(row['rocket_launched_at']?.toString() ?? '') ?? 0,
       );
       if (room.id.isEmpty ||
           (room.online <= 0 && room.ownerUserId != userId)) {
