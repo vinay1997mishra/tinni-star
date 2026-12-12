@@ -7979,6 +7979,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           onGameRoom: () => Navigator.pop(context, 'convert-game-room'),
           onFruitParty: () => Navigator.pop(context, 'fruit-party'),
           onGreedyGirl: () => Navigator.pop(context, 'greedy-girl'),
+          onOpenRoom: (roomId) =>
+              Navigator.pop(context, 'open-room:$roomId'),
           onToggleMic: _toggleMic,
           micOn: () => mySeat != null && !muted,
           hasMicSeat: () => mySeat != null,
@@ -7986,7 +7988,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       ),
     );
     if (!mounted) return;
-    if (selection == 'convert-game-room') {
+    if (selection != null && selection.startsWith('open-room:')) {
+      // Ludo banner room tap: leave this room for the target room —
+      // no second confirm dialog. Empty / same-room taps do nothing.
+      final targetRoomId = selection.substring('open-room:'.length).trim();
+      if (targetRoomId.isEmpty ||
+          targetRoomId == widget.room.id ||
+          formatPublicUserId(widget.room.roomNumber) ==
+              formatPublicUserId(targetRoomId)) {
+        return;
+      }
+      widget.state.clearMinimizedRoom(roomId: widget.room.id);
+      await _leaveServerMembership();
+      await _disconnectRoomRuntime();
+      if (mounted) Navigator.of(context).pop(targetRoomId);
+    } else if (selection == 'convert-game-room') {
       if (roomMode == 'game') return;
       final ok = await _saveRoomConfiguration(nextRoomMode: 'game');
       if (!mounted) return;
