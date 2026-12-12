@@ -84,6 +84,27 @@ void main() {
     expect(ids(ordered), ['a', 'b', 'c', 'd', 'e']);
   });
 
+  test('own empty room is hidden from Party (Popular and New) but stays in Mine data', () {
+    // Emulator check 2026-12-12: the signed-in user's own 0-online
+    // room showed in the Party list through the own-room exception.
+    // Final rule: completely empty = hidden from Party, own or not;
+    // Mine/My room reads state.rooms directly, so it still shows.
+    const ownEmpty = RoomSummary(
+      id: 'own',
+      name: 'My Empty Room',
+      ownerName: 'Me',
+      ownerUserId: 'me',
+      online: 0,
+    );
+    final rooms = [ownEmpty, room('a', online: 5)];
+    expect(ids(orderPartyRooms(rooms)), ['a']);
+    expect(ids(orderPartyRooms(rooms, newest: true)), ['a']);
+    // Mine section source (ownerUserId == userId over state.rooms)
+    // is untouched by the Party ordering helper.
+    final mine = rooms.where((room) => room.ownerUserId == 'me').toList();
+    expect(ids(mine), ['own']);
+  });
+
   test('newest mode keeps pin slot and hides empty rooms', () {
     final ordered = orderPartyRooms(
       [
