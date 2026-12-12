@@ -998,6 +998,8 @@ class _RoomsHomeState extends State<_RoomsHome> {
               row['party_mode']?.toString() ?? 'Friends-making Party',
           roomMode: row['room_mode']?.toString() ?? 'voice',
           vipOnlyLevel: int.tryParse(row['vip_only']?.toString() ?? '') ?? 0,
+          pinPosition: int.tryParse(row['pin_position']?.toString() ?? ''),
+          giftExp: int.tryParse(row['sending_exp']?.toString() ?? '') ?? 0,
         );
       }).where((room) => room.id.isNotEmpty).toList(growable: false);
       if (!mounted) return;
@@ -1373,16 +1375,12 @@ class _RoomsHomeState extends State<_RoomsHome> {
   }
 
   Widget _buildPartyPage(BuildContext context) {
-    // Retest 2 (2026-12-10, F7/F14): the signed-in user's own room must
-    // always list, even when nobody is in it yet (online == 0) — the
-    // Worker unshifts it into /rooms for exactly this reason, and an
-    // empty new room is otherwise undiscoverable.
-    final publicRooms = state.rooms
-        .where(
-          (room) =>
-              room.online > 0 || room.ownerUserId == state.userId,
-        )
-        .toList(growable: false);
+    // Party list rule (Mr. Wrong, 2026-12-12): pinned rooms stay at
+    // their fixed number, unpinned rooms rank by gifting + online,
+    // and completely empty rooms do not show (pinned or not);
+    // ordinary users inside are enough. The user's own room still
+    // shows in Mine even when empty, so it stays discoverable there.
+    final publicRooms = orderPartyRooms(state.rooms, newest: !popular);
     return AnimatedBuilder(
       animation: state,
       // No background wrapper here: the outer Party tab already paints
@@ -1651,13 +1649,7 @@ class _RoomsHomeState extends State<_RoomsHome> {
                 ),
                 delegate: SliverChildBuilderDelegate(
                   (context, roomIndex) {
-                    final rooms = [...publicRooms];
-                    if (popular) {
-                      rooms.sort((a, b) => b.online.compareTo(a.online));
-                    } else {
-                      rooms.sort((a, b) => b.id.compareTo(a.id));
-                    }
-                    final room = rooms[roomIndex];
+                    final room = publicRooms[roomIndex];
                     return _RoomCard(
                       state: state,
                       room: room,
@@ -2207,24 +2199,19 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
   @override
   Widget build(BuildContext context) {
     final q = query.trim().toLowerCase();
-    final rooms = widget.state.rooms
-        .where(
-          (room) =>
-              room.online > 0 ||
-              room.ownerUserId == widget.state.userId,
-        )
-        .where(
-          (room) =>
-              q.isEmpty ||
-              room.name.toLowerCase().contains(q) ||
-              formatPublicUserId(room.roomNumber).toLowerCase().contains(q) ||
-              room.ownerName.toLowerCase().contains(q),
-        )
-        .toList()
-      // Liveliest rooms first, so the list opens on the rooms where
-      // people actually are (Mr. Wrong, 2026-11-24: main page, everything
-      // like the other app).
-      ..sort((a, b) => b.online.compareTo(a.online));
+    // Same Party ordering (Mr. Wrong, 2026-12-12): pin slots fixed,
+    // unpinned by gifting + online, completely empty hidden. While
+    // searching, pin numbers do not apply to the match subset.
+    final rooms = orderPartyRooms(
+      widget.state.rooms.where(
+        (room) =>
+            q.isEmpty ||
+            room.name.toLowerCase().contains(q) ||
+            formatPublicUserId(room.roomNumber).toLowerCase().contains(q) ||
+            room.ownerName.toLowerCase().contains(q),
+      ),
+      applyPins: q.isEmpty,
+    );
     // Trending now: the 5 liveliest rooms, as a horizontal strip.
     // Hidden while searching, so a search shows only its matches.
     final trending = q.isEmpty
