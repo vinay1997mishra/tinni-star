@@ -399,7 +399,8 @@ class H5WebViewState extends State<H5WebView> {
         },
       );
     }
-    if (widget.page == H5Page.partyBanners) {
+    if (widget.page == H5Page.partyBanners ||
+        widget.page == H5Page.ludo) {
       // Party banners page (2026-12-10): taps come back on the
       // DvxBanners channel as JSON; the caller routes them to the
       // native pages. No state needed here — routing lives in the
@@ -1214,6 +1215,7 @@ class H5WebViewScreen extends StatefulWidget {
     this.onLoadError,
     this.state,
     this.queryParams,
+    this.onBannersMessage,
     this.onEventBannersMessage,
     this.onRankingMessage,
   });
@@ -1225,6 +1227,10 @@ class H5WebViewScreen extends StatefulWidget {
   /// Extra query params for the page (e.g. event/name/img for the
   /// room events page).
   final Map<String, String>? queryParams;
+
+  /// Banner taps from the page (DvxBanners channel) — the Ludo board
+  /// posts `{action:'open', target:'room', roomId}` for its banner.
+  final ValueChanged<Map<String, dynamic>>? onBannersMessage;
 
   /// Room events messages from the page (DvxEventBanners channel) —
   /// the events page posts `{action:'close'}` from its X button.
@@ -1248,6 +1254,7 @@ class _H5WebViewScreenState extends State<H5WebViewScreen> {
         onLoadError: widget.onLoadError,
         state: widget.state,
         queryParams: widget.queryParams,
+        onBannersMessage: widget.onBannersMessage,
         onEventBannersMessage: widget.onEventBannersMessage,
         onRankingMessage: widget.onRankingMessage,
       ),

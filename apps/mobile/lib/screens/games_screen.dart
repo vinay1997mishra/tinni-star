@@ -20,6 +20,7 @@ class GamesScreen extends StatefulWidget {
     this.onToggleMic,
     this.micOn,
     this.hasMicSeat,
+    this.onOpenRoom,
   });
 
   final AppState state;
@@ -31,6 +32,10 @@ class GamesScreen extends StatefulWidget {
   final Future<void> Function()? onToggleMic;
   final bool Function()? micOn;
   final bool Function()? hasMicSeat;
+
+  /// Ludo banner room tap: caller closes the games sheet and leaves
+  /// the current room for [roomId] (no second confirm dialog).
+  final ValueChanged<String>? onOpenRoom;
 
   @override
   State<GamesScreen> createState() => _GamesScreenState();
@@ -46,12 +51,23 @@ class _GamesScreenState extends State<GamesScreen> {
     // count / colour pair picked above actually reach the board now
     // (they used to be dropped — the board always opened default).
     final roomId = widget.roomId?.trim() ?? '';
+    var bannerRoomHandled = false;
     await NavGuard.push<void>(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => H5WebViewScreen(
+        builder: (ludoContext) => H5WebViewScreen(
           page: H5Page.ludo,
           state: widget.state,
+          onBannersMessage: (msg) {
+            if (bannerRoomHandled) return;
+            if ((msg['action'] ?? '').toString() != 'open') return;
+            if ((msg['target'] ?? '').toString() != 'room') return;
+            final targetRoomId = (msg['roomId'] ?? '').toString().trim();
+            if (targetRoomId.isEmpty) return;
+            bannerRoomHandled = true;
+            if (ludoContext.mounted) Navigator.of(ludoContext).pop();
+            widget.onOpenRoom?.call(targetRoomId);
+          },
           queryParams: <String, String>{
             if (roomId.isNotEmpty) 'room': roomId,
             'player_count': playerCount.toString(),

@@ -1367,8 +1367,14 @@ class _RoomsHomeState extends State<_RoomsHome> {
       // pops with the target room id when the user taps a Rocket /
       // big-gift banner for another room — open that room now.
       if (result is String && result.isNotEmpty && context.mounted) {
-        final targets =
-            state.rooms.where((r) => r.id == result).toList();
+        final targets = state.rooms
+            .where(
+              (r) =>
+                  r.id == result ||
+                  formatPublicUserId(r.roomNumber) ==
+                      formatPublicUserId(result),
+            )
+            .toList();
         if (targets.isNotEmpty) _openRoom(targets.first);
       }
     });
