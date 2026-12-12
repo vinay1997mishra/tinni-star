@@ -12,5 +12,9 @@ void main() {
       state,
       contains('Google Login is temporarily unavailable'),
     );
+    // Kaccha technical description user ke message me kabhi nahi jayega.
+    expect(state, isNot(contains(r'($description)')));
+    expect(state, isNot(contains(r'$detail')));
+    expect(state, isNot(contains('not configured on the server')));
   });
 }
