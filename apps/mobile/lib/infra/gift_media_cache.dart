@@ -89,6 +89,7 @@ class GiftMediaCache {
           .getUrl(Uri.parse(url))
           .timeout(backendRequestTimeout);
       headers?.forEach(request.headers.set);
+      request.headers.set('x-app-id', BackendApi.appId);
       final response = await request.close().timeout(backendRequestTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return null;

@@ -16,6 +16,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../app/app_state.dart';
 import '../core/hidden_url.dart';
 import '../infra/backend_api.dart';
+import '../infra/play_billing.dart';
 
 /// H5 pages the app can open.
 enum H5Page {
@@ -203,6 +204,15 @@ class H5Urls {
     return '$b$path?t=$t';
   }
 
+  /// Caller query params pehle, forced app/api/auth baad me — koi
+  /// caller `app=` ko dusri app par override nahi kar sakta. Har H5
+  /// load isi app ke naam ke saath jaata hai; page ke andar missing/
+  /// invalid app par koi request nahi jaati (fail-closed wiring).
+  static Map<String, String> forcedQuery({
+    Map<String, String>? extra,
+    required Map<String, String> forced,
+  }) => <String, String>{...?extra, ...forced};
+
   static String titleFor(H5Page page) {
     return switch (page) {
       H5Page.vip => 'VIP',
@@ -317,6 +327,11 @@ class H5WebViewState extends State<H5WebView> {
   bool _failed = false;
   int _loadAttempts = 0;
 
+  // Ludo One Time Offer bridge (2026-12-12): sirf lobby page par.
+  PlayBillingService? _offerBilling;
+  StreamSubscription<dynamic>? _offerSub;
+  final Map<String, dynamic> _offerPurchases = <String, dynamic>{};
+
   @override
   void initState() {
     super.initState();
@@ -328,6 +343,9 @@ class H5WebViewState extends State<H5WebView> {
         ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {
+            if (widget.page == H5Page.ludoLobby) {
+              unawaited(_injectOfferBridge());
+            }
             unawaited(_reportContentTop());
             // VIP page (F9, 2026-12-10): push the user's LIVE VIP
             // level/EXP into the page. The page's own fetch needs a
@@ -454,7 +472,125 @@ class H5WebViewState extends State<H5WebView> {
         },
       );
     }
+    if (widget.page == H5Page.ludoLobby) {
+      controller.addJavaScriptChannel(
+        'DvxOffer',
+        onMessageReceived: (JavaScriptMessage message) {
+          unawaited(_handleOfferMessage(message.message));
+        },
+      );
+      final billing = PlayBillingService();
+      _offerBilling = billing;
+      _offerSub = billing.purchaseStream.listen(_onOfferPurchases);
+      // Adhoori purchase (verify se pehle app band) dobara page tak
+      // pahunche — server order id se dedupe karta hai.
+      unawaited(billing.restore());
+    }
     unawaited(_loadPage());
+  }
+
+  Future<void> _injectOfferBridge() async {
+    try {
+      await _controller?.runJavaScript(
+        "window.VybeD = window.VybeD || {};"
+        "window.VybeD.buyOffer = function(productId) {"
+        "  DvxOffer.postMessage(JSON.stringify({action:'buyOffer',"
+        "    productId: productId || ''}));"
+        "};"
+        "window.VybeD.offerComplete = function(orderId) {"
+        "  DvxOffer.postMessage(JSON.stringify({action:'offerComplete',"
+        "    orderId: orderId || ''}));"
+        "};",
+      );
+    } catch (_) {}
+  }
+
+  void _offerResult(Map<String, dynamic> result) {
+    if (!mounted) return;
+    unawaited(
+      _controller?.runJavaScript(
+        'window.__vybeDOfferResult && '
+        'window.__vybeDOfferResult(${jsonEncode(result)});',
+      ),
+    );
+  }
+
+  Future<void> _handleOfferMessage(String raw) async {
+    final billing = _offerBilling;
+    if (billing == null) return;
+    Map<String, dynamic> msg;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      msg = decoded;
+    } catch (_) {
+      return;
+    }
+    switch ((msg['action'] ?? '').toString()) {
+      case 'buyOffer':
+        final productId = (msg['productId'] ?? '').toString().trim();
+        final started = await billing.buyOffer(
+          productId.isEmpty ? PlayBillingService.offerProductId : productId,
+        );
+        if (!started) {
+          // Play product abhi nahi hai / billing band hai: page
+          // honestly "Payments are not available yet" dikhata hai.
+          _offerResult(<String, dynamic>{
+            'type': 'offer_error',
+            'code': 'unavailable',
+          });
+        }
+      case 'offerComplete':
+        // Server credit kar chuka hai; ab acknowledge karo (consume
+        // kabhi nahi — offer non-consumable hai).
+        final orderId = (msg['orderId'] ?? '').toString();
+        final purchase = _offerPurchases[orderId];
+        if (purchase != null) {
+          await billing.complete(purchase);
+          _offerPurchases.remove(orderId);
+        }
+    }
+  }
+
+  void _onOfferPurchases(List<dynamic> purchases) {
+    for (final purchase in purchases) {
+      if (purchase.productID != PlayBillingService.offerProductId) continue;
+      switch (purchase.status.toString()) {
+        case 'PurchaseStatus.purchased':
+        case 'PurchaseStatus.restored':
+          final orderId = (purchase.purchaseID ?? '').toString();
+          _offerPurchases[orderId] = purchase;
+          _offerResult(<String, dynamic>{
+            'type': 'offer_purchase',
+            'purchase_token':
+                purchase.verificationData.serverVerificationData,
+            'product_id': purchase.productID,
+            'order_id': orderId,
+          });
+        case 'PurchaseStatus.pending':
+          _offerResult(<String, dynamic>{
+            'type': 'offer_error',
+            'code': 'pending',
+          });
+        case 'PurchaseStatus.canceled':
+          _offerResult(<String, dynamic>{
+            'type': 'offer_error',
+            'code': 'cancelled',
+          });
+        default:
+          _offerResult(<String, dynamic>{
+            'type': 'offer_error',
+            'code': 'unavailable',
+          });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_offerSub?.cancel());
+    _offerBilling?.dispose();
+    super.dispose();
   }
 
   /// Loads the page through a freshly minted signed URL (random one-time
@@ -476,18 +612,20 @@ class H5WebViewState extends State<H5WebView> {
       final String? token = BackendApi.sessionToken;
       final AppState? state = widget.state;
       final Uri url = Uri.parse(H5Urls.urlFor(widget.page)).replace(
-        queryParameters: <String, String>{
-          't': t,
-          'api': H5Urls.gcloudApiBase,
-          'app': 'tinni',
-          if (state != null && state.userId.trim().isNotEmpty)
-            'user': state.userId.trim(),
-          if (state != null && state.displayName.trim().isNotEmpty)
-            'name': state.displayName.trim(),
-          if (token != null && token.trim().isNotEmpty)
-            'token': token.trim(),
-          ...?widget.queryParams,
-        },
+        queryParameters: H5Urls.forcedQuery(
+          extra: widget.queryParams,
+          forced: <String, String>{
+            't': t,
+            'api': H5Urls.gcloudApiBase,
+            'app': BackendApi.appId,
+            if (state != null && state.userId.trim().isNotEmpty)
+              'user': state.userId.trim(),
+            if (state != null && state.displayName.trim().isNotEmpty)
+              'name': state.displayName.trim(),
+            if (token != null && token.trim().isNotEmpty)
+              'token': token.trim(),
+          },
+        ),
       );
       final controller = _controller;
       if (controller == null || !mounted) return;
@@ -503,13 +641,16 @@ class H5WebViewState extends State<H5WebView> {
       final String t = DateTime.now().millisecondsSinceEpoch.toString();
       final String? token = BackendApi.sessionToken;
       final Uri url = Uri.parse(H5Urls.urlFor(widget.page)).replace(
-        queryParameters: <String, String>{
-          't': t,
-          if (token != null && token.trim().isNotEmpty)
-            'token': token.trim(),
-          'api': BackendApi.origin,
-          ...?widget.queryParams,
-        },
+        queryParameters: H5Urls.forcedQuery(
+          extra: widget.queryParams,
+          forced: <String, String>{
+            't': t,
+            'app': BackendApi.appId,
+            if (token != null && token.trim().isNotEmpty)
+              'token': token.trim(),
+            'api': BackendApi.origin,
+          },
+        ),
       );
       final controller = _controller;
       if (controller == null || !mounted) return;
@@ -538,26 +679,32 @@ class H5WebViewState extends State<H5WebView> {
     // WebView history/logs can leak it. The signed URL itself already
     // ties the page load to the logged-in user.
     final Uri url = signedUri.replace(
-      queryParameters: <String, String>{
-        ...signedUri.queryParameters,
-        't': t,
+      queryParameters: H5Urls.forcedQuery(
+        extra: <String, String>{
+          ...signedUri.queryParameters,
+          ...?widget.queryParams,
+        },
+        forced: <String, String>{
+          't': t,
+          'app': BackendApi.appId,
         // Worker-backed H5 pages (CP / Family / Ranking / Weekly /
         // Wishing Well / Room gift ranking) read `userId` + `token`
         // from the query — their own contract; the pages fetch the
         // Worker API same-origin with that token. Bridge-driven
         // pages (VIP / Store / Girls Party / Greedy Girl) never get
         // them — their data comes through the app bridges instead.
-        if (H5Urls.needsWorkerAuth(widget.page)) ...{
-          if (widget.state != null &&
-              widget.state!.userId.trim().isNotEmpty)
-            'userId': widget.state!.userId.trim(),
-          if (token != null && token.trim().isNotEmpty)
-            'token': token.trim(),
+          if (H5Urls.needsWorkerAuth(widget.page)) ...{
+            if (widget.state != null &&
+                widget.state!.userId.trim().isNotEmpty)
+              'userId': widget.state!.userId.trim(),
+            if (token != null && token.trim().isNotEmpty)
+              'token': token.trim(),
+          },
         },
-        ...?widget.queryParams,
-      },
+      ),
     );
     final headers = <String, String>{
+      'x-app-id': BackendApi.appId,
       if (token != null && token.trim().isNotEmpty)
         'Authorization': 'Bearer ${token.trim()}',
     };
