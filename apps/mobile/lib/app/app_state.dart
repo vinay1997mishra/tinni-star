@@ -564,7 +564,7 @@ class AppState extends ChangeNotifier {
           'user_already_bound_to_google' =>
             'This Tinni Star ID is already linked to another Google account.',
           'google_auth_not_configured' =>
-            'Google Login is not configured on the server yet.',
+            'Google Login is not available right now. Please try again later.',
           _ => 'Google account could not be linked.',
         };
         return false;
@@ -611,7 +611,7 @@ class AppState extends ChangeNotifier {
     _googleWebClientId = config?['google_web_client_id']?.toString().trim();
     if (_googleWebClientId == null || _googleWebClientId!.isEmpty) {
       googleSignInReady = false;
-      authError = 'Google Login is not configured on the server yet.';
+      authError = 'Google Login is not available right now. Please try again later.';
       return false;
     }
 
@@ -624,23 +624,20 @@ class AppState extends ChangeNotifier {
   }
 
   String _googleSignInErrorMessage(GoogleSignInException error) {
-    final description = error.description?.trim();
-    final detail = description == null || description.isEmpty
-        ? ''
-        : ' ($description)';
-
+    // User ko sirf saaf, generic message dikhega — kaccha technical
+    // description kabhi screen par nahi jayega (wo sirf debug log me hai).
     return switch (error.code) {
       GoogleSignInExceptionCode.canceled =>
-        'Google Login could not be completed. Please try again$detail',
+        'Google Login could not be completed. Please try again.',
       GoogleSignInExceptionCode.clientConfigurationError =>
-        'Google Login is temporarily unavailable. Please try again later$detail',
+        'Google Login is temporarily unavailable. Please try again later.',
       GoogleSignInExceptionCode.providerConfigurationError =>
-        'Google Login is temporarily unavailable on this device$detail',
+        'Google Login is temporarily unavailable on this device.',
       GoogleSignInExceptionCode.interrupted =>
-        'Google Login was interrupted before it could finish$detail',
+        'Google Login was interrupted. Please try again.',
       GoogleSignInExceptionCode.uiUnavailable =>
-        'Google Login UI could not be opened$detail',
-      _ => 'Google Login failed$detail',
+        'Google Login could not be opened. Please try again.',
+      _ => 'Google Login failed. Please try again.',
     };
   }
 
@@ -692,7 +689,7 @@ class AppState extends ChangeNotifier {
         'session_secret_not_configured' =>
           'Login server setup is incomplete. Please try again after the server update.',
         'google_auth_not_configured' =>
-          'Google Login is not configured on the server yet.',
+          'Google Login is not available right now. Please try again later.',
         'invalid_google_audience' =>
           'Google Login configuration does not match this app build.',
         'invalid_google_token' =>
