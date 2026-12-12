@@ -59,6 +59,16 @@ class BackendApi {
   /// the subscriber's job; this just reports what _json observed.
   static void Function(bool connected)? onConnectivityChanged;
 
+  /// Fired when the server rejects the saved session as an old
+  /// session (401 session_relogin_required): the user must sign
+  /// in again with Google. AppState clears the session and
+  /// routes to the Google login screen with a clear message.
+  static void Function()? onReloginRequired;
+
+  static bool isReloginBody(Map<String, dynamic> body) =>
+      body['error']?.toString() == 'session_relogin_required' ||
+      body['relogin_required'] == true;
+
   /// Last transport/API failure seen by [_json] (audit fix 2026-12-06,
   /// §5.1 #6): `_json` still returns null on failure so the 208 call
   /// sites keep working, but the reason is no longer silent — callers
@@ -186,6 +196,7 @@ class BackendApi {
             ? 'error:$serverError'
             : 'http_${response.statusCode}';
         debugPrint('Tinni Star API $method $path failed: $lastError');
+        if (isReloginBody(value)) onReloginRequired?.call();
         return returnErrorBody ? value : null;
       }
       lastError = null;
