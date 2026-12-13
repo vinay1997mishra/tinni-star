@@ -82,10 +82,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // CP invite pop-up (Vinay, 2026-11-20): shows the moment an invite
     // arrives while the user is online, and on coming online when the
     // invite was sent while they were away.
-    _cpInvitePollTimer = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => unawaited(_checkCpInvite()),
-    );
+    _cpInvitePollTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (WidgetsBinding.instance.lifecycleState ==
+          AppLifecycleState.resumed) {
+        unawaited(_checkCpInvite());
+      }
+    });
   }
 
   @override

@@ -1203,9 +1203,28 @@ class AppState extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
-  Future<void> refreshWallet({bool notify = true}) async {
+  Future<void>? _walletRefreshInFlight;
+
+  Future<void> refreshWallet({bool notify = true}) {
+    final running = _walletRefreshInFlight;
+    if (running != null) return running;
+    final job = _refreshWalletNow(notify: notify);
+    _walletRefreshInFlight = job;
+    return job.whenComplete(() {
+      if (identical(_walletRefreshInFlight, job)) {
+        _walletRefreshInFlight = null;
+      }
+    });
+  }
+
+  Future<void> _refreshWalletNow({bool notify = true}) async {
     if (!backendConnected) return;
-    final value = await backend.wallet(userId: userId);
+    // Wallet + tags in parallel (was two sequential round-trips).
+    final both = await Future.wait<dynamic>([
+      backend.wallet(userId: userId),
+      backend.userTags(userId: userId),
+    ]);
+    final value = both[0] as Map<String, dynamic>?;
     final wallet = value?['wallet'];
     if (wallet is Map) {
       coins = int.tryParse(wallet['coins']?.toString() ?? '') ?? coins;
@@ -1219,7 +1238,7 @@ class AppState extends ChangeNotifier {
     // on switch, so the tag list is the source of truth. When no
     // role tag exists the user is back to the Normal wallet only.
     // A failed tags read leaves the current role untouched.
-    final tagsValue = await backend.userTags(userId: userId);
+    final tagsValue = both[1] as Map<String, dynamic>?;
     final tags = tagsValue?['tags'];
     if (tags is List) {
       userRole = _roleFromTags(tags);

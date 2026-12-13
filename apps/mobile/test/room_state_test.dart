@@ -40,7 +40,7 @@ void main() {
     final source = File('lib/screens/room_screen.dart').readAsStringSync();
     expect(source, contains('Timer? roomPollTimer;'));
     expect(source, contains('roomPollTimer = Timer.periodic(const Duration(seconds: 6), (_) {'));
-    expect(source, contains('if (appIsActive()) _loadRoomSeparate();'));
+    expect(source, contains('if (!appIsActive()) return;'));
     expect(source, contains('roomPollTimer?.cancel();'));
     expect(source, isNot(contains('_loadRoomState')));
     expect(source, isNot(contains('roomStateTimer')));
@@ -68,13 +68,13 @@ void main() {
     expect(start, isNot(-1));
     final end = source.indexOf('Future<void> _applyGlobalBanners()', start);
     final loader = source.substring(start, end);
-    expect(loader, contains('unawaited(_loadRoomMembers());'));
-    expect(loader, contains('unawaited(_loadRoomMessages());'));
-    expect(loader, contains('unawaited(_loadRoomControls());'));
-    expect(loader, contains('unawaited(_loadRoomGiftEvents());'));
-    expect(loader, contains('unawaited(_loadRoomSettings());'));
-    expect(loader, contains('unawaited(_loadRoomGiftRanking());'));
-    expect(loader, contains('unawaited(_applyGlobalBanners());'));
+    expect(loader, contains('_loadRoomMembers(),'));
+    expect(loader, contains('_loadRoomMessages(),'));
+    expect(loader, contains('if (tick % 2 == 0) _loadRoomControls(),'));
+    expect(loader, contains('_loadRoomGiftEvents(),'));
+    expect(loader, contains('if (tick % 5 == 0) _loadRoomSettings(),'));
+    expect(loader, contains('if (tick % 5 == 0) _loadRoomGiftRanking(),'));
+    expect(loader, contains('if (tick % 5 == 0) _applyGlobalBanners(),'));
   });
 
   test('the settings loader stays for entry and post-action refreshes', () {

@@ -89,7 +89,7 @@ void main() {
     expect(source, contains('Future<void> _sendGiftCombo() async {'));
     expect(
       source,
-      contains('final sent = await _sendGiftByDefinition(\n            gift,\n            id,\n            count: _giftComboCount,\n            playEffect: !isFlyGift,\n          );'),
+      contains('_sendGiftByDefinition(\n              gift,\n              id,\n              count: _giftComboCount,\n              playEffect: !isFlyGift,\n            ),'),
     );
     expect(source, contains('setState(() => _giftComboTotal += sentCopies);'));
 
@@ -139,9 +139,8 @@ void main() {
     final sendStart = source.indexOf('Future<void> _sendGiftCombo() async {');
     final sendEnd = source.indexOf('Future<void> _sendGift()', sendStart);
     final send = source.substring(sendStart, sendEnd);
-    // A second tap while sending must not start a second loop (it
-    // would send — and charge — the batch twice).
-    expect(send, contains('if (_giftComboSending) return;'));
+    // Every tap sends in parallel; no tap is dropped while sending.
+    expect(send, isNot(contains('if (_giftComboSending) return;')));
     expect(send, contains('_giftComboSending = true;'));
     // The flag always clears, even on the early returns (not
     // connected, cannot afford, a copy failed, unmounted).

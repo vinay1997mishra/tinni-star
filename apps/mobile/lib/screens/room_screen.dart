@@ -148,7 +148,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   int _giftEventCursorMs = DateTime.now().millisecondsSinceEpoch;
   String _giftEventCursorId = '';
   final Set<String> _seenGiftEventIds = <String>{};
-  Future<void> _giftPlaybackQueue = Future<void>.value();
+  int _roomPollTick = 0;
+  bool _roomPollRunning = false;
+  bool _roomChatCacheLoaded = false;
   List<Map<String, dynamic>> roomGiftRanking = <Map<String, dynamic>>[];
   bool _roomGiftRankingInitialized = false;
   // Month's top gifter for the header chip, from the 6s state poll
@@ -499,8 +501,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     bool appIsActive() =>
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     roomPollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
-      if (appIsActive()) _loadRoomSeparate();
-      if (appIsActive()) unawaited(_refreshRoomBgm());
+      if (!appIsActive()) return;
+      _loadRoomSeparate();
+      if (_roomPollTick % 5 == 0) unawaited(_refreshRoomBgm());
     });
 
     // Room rules banner (2026-12-10): auto-dismiss ~10s after entering.
@@ -749,14 +752,27 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   /// the fetch outcome (one failure transient, two in a row confirm with
   /// the server before exiting).
   void _loadRoomSeparate() {
-    if (!widget.state.backendConnected) return;
-    unawaited(_loadRoomMembers());
-    unawaited(_loadRoomMessages());
-    unawaited(_loadRoomControls());
-    unawaited(_loadRoomGiftEvents());
-    unawaited(_loadRoomSettings());
-    unawaited(_loadRoomGiftRanking());
-    unawaited(_applyGlobalBanners());
+    if (!widget.state.backendConnected || _roomPollRunning) return;
+    _roomPollRunning = true;
+    final tick = _roomPollTick++;
+    // Live socket pushes chat/seats/gifts instantly; this poll is only a
+    // fallback. Slow-changing areas poll less often so the phone and the
+    // server rows stay light (settings/ranking/banners every ~30s,
+    // controls every ~12s; members/messages/gift events every 6s).
+    final jobs = <Future<void>>[
+      _loadRoomMembers(),
+      _loadRoomMessages(),
+      _loadRoomGiftEvents(),
+      if (tick % 2 == 0) _loadRoomControls(),
+      if (tick % 5 == 0) _loadRoomSettings(),
+      if (tick % 5 == 0) _loadRoomGiftRanking(),
+      if (tick % 5 == 0) _applyGlobalBanners(),
+    ];
+    unawaited(
+      Future.wait<void>(jobs)
+          .catchError((_) => <void>[])
+          .whenComplete(() => _roomPollRunning = false),
+    );
   }
 
   /// Live channel for this room (Mr. Wrong, 2026-12-05). Connects once on
@@ -1257,10 +1273,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // chahiye") — the room history the user has already seen stays in
     // the app even after the server's 45-day cleanup keeps only the
     // last 100. Server rows merge in below via _applyRoomMessages.
-    final cached = await LocalMessageCache.load(
-      LocalMessageCache.roomKey(widget.room.id),
-    );
-    if (cached.isNotEmpty) _applyRoomMessages(cached);
+    if (!_roomChatCacheLoaded) {
+      _roomChatCacheLoaded = true;
+      final cached = await LocalMessageCache.load(
+        LocalMessageCache.roomKey(widget.room.id),
+      );
+      if (cached.isNotEmpty) _applyRoomMessages(cached);
+    }
     if (!widget.state.backendConnected) return;
     final state = await widget.state.backend.roomMessagesState(
       roomId: widget.room.id,
@@ -1428,7 +1447,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final receiverId = event['receiver_user_id']?.toString() ?? '';
       final senderName = event['sender_name']?.toString() ?? 'User';
       final receiverName = event['receiver_name']?.toString() ?? 'User';
-      _giftPlaybackQueue = _giftPlaybackQueue.then((_) async {
+      unawaited(Future<void>(() async {
         if (!mounted || receiverId.isEmpty) return;
         final videoKey = gift['video_key']?.toString() ?? '';
         final glbKey = gift['glb_key']?.toString() ?? '';
@@ -1487,7 +1506,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           gift['name']?.toString() ?? 'Gift',
           receiverName,
         );
-      });
+      }));
     }
   }
 
@@ -3394,7 +3413,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         return;
       }
       await _loadRoomSettings();
-      await widget.state.refreshIdLevel(notify: false);
+      unawaited(widget.state.refreshIdLevel(notify: false));
     }
 
     final voicePermissionGranted = await _ensureRoomVoicePermission(
@@ -3510,7 +3529,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     };
     final senderName = verifiedEvent['sender_name']?.toString() ?? 'User';
     final receiverName = verifiedEvent['receiver_name']?.toString() ?? 'User';
-    _giftPlaybackQueue = _giftPlaybackQueue.then((_) async {
+    unawaited(Future<void>(() async {
       if (!mounted) return;
       final videoKey = gift['video_key']?.toString() ?? '';
       final glbKey = gift['glb_key']?.toString() ?? '';
@@ -3556,7 +3575,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         gift['name']?.toString() ?? 'Gift',
         receiverName,
       );
-    });
+    }));
   }
 
   // LiveKit gift + media events (Tinni, 2026-12-08): the room gets
@@ -4164,32 +4183,31 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // for the authoritative server balance + giftCatalog for the
     // priced catalog, before showing Gift Box. A stale/default
     // AppState balance must never be presented as the wallet.
+    // Gift Box opens instantly: catalog comes from the disk cache, the
+    // recipient list is the already-polled room members, and the wallet
+    // refresh runs in the background instead of blocking the sheet on
+    // three sequential network calls.
     List<Map<String, dynamic>> catalog = <Map<String, dynamic>>[];
     if (widget.state.backendConnected) {
+      unawaited(widget.state.refreshWallet(notify: false));
       try {
-        await widget.state.refreshWallet(notify: false);
         catalog = await widget.state.backend.giftCatalog(
           userId: widget.state.userId,
         );
       } catch (_) {
-        // A network drop must not kill the Gift Box — it opens with an
-        // empty catalog and the last known balance.
         catalog = <Map<String, dynamic>>[];
+      }
+      // Prefetch tile art into the permanent disk cache in the
+      // background so every tile shows instantly next time.
+      for (final item in catalog.take(48)) {
+        final key = item['asset_key']?.toString().trim() ?? '';
+        if (key.isNotEmpty) {
+          unawaited(GiftMediaCache.instance.fileFor(widget.state.backend, key));
+        }
       }
     }
     if (!mounted) return;
-    List<Map<String, dynamic>> fetchedMembers;
-    try {
-      fetchedMembers = widget.state.backendConnected
-          ? await widget.state.backend.roomMembers(roomId: widget.room.id)
-          : roomMembers;
-    } catch (_) {
-      fetchedMembers = roomMembers;
-    }
-    if (!mounted) return;
-    final availableMembers = fetchedMembers.isEmpty
-        ? roomMembers
-        : fetchedMembers;
+    final availableMembers = roomMembers;
 
     final selection = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -12269,6 +12287,20 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final giftId = gift['id']?.toString() ?? '';
     final giftCost = int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0;
     if (giftId.isEmpty || giftCost <= 0 || receiverId.isEmpty) return false;
+    // Optimistic: gift shows the instant the user taps send, coins cut
+    // at once; the server response below confirms/corrects the balance.
+    final optimisticCost = giftCost * count;
+    final coinsBefore = widget.state.coins;
+    if (coinsBefore >= optimisticCost) {
+      widget.state.setCoinBalance(coinsBefore - optimisticCost);
+    }
+    if (playEffect) {
+      _playGiftEffect(
+        gift,
+        receiverId: receiverId,
+        senderId: widget.state.userId,
+      );
+    }
     Map<String, dynamic>? result;
     try {
       result = await widget.state.backend.sendGift(
@@ -12280,6 +12312,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         count: count,
       );
     } catch (_) {
+      widget.state.setCoinBalance(coinsBefore);
       // _json throws on a network drop; a failed send must show a
       // snackbar instead of crashing the gift flow.
       if (mounted) {
@@ -12395,35 +12428,30 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         ),
       );
       if (playEffect) {
-        // Dragon gifts skip the full-screen SVGA dialog (Vinay,
-        // 2026-11-22): they fly in the screen centre, then to the DP.
-        // Block gift effects ON: every gift shows SIMPLE, no full-screen.
+        // Fly effect already played optimistically on tap; only the
+        // full-screen big-gift animation starts now, without blocking.
         if (!blockGiftEffects &&
             svgaKey.isNotEmpty &&
             _isBigGift(displayGift) &&
             !_isDragonGift(displayGift)) {
-          await _playGiftSvga(
-            displayGift,
-            receiverId: receiverId,
-            svgaKey: svgaKey,
+          unawaited(
+            _playGiftSvga(
+              displayGift,
+              receiverId: receiverId,
+              svgaKey: svgaKey,
+            ),
           );
         } else if (!blockGiftEffects && videoKey.isNotEmpty) {
-          await _playGiftVideo(
-            displayGift,
-            receiverId: receiverId,
-            videoKey: videoKey,
+          unawaited(
+            _playGiftVideo(
+              displayGift,
+              receiverId: receiverId,
+              videoKey: videoKey,
+            ),
           );
         } else if (!blockGiftEffects && glbKey.isNotEmpty) {
-          await _playGiftGlb(
-            displayGift,
-            receiverId: receiverId,
-            glbKey: glbKey,
-          );
-        } else {
-          _playGiftEffect(
-            displayGift,
-            receiverId: receiverId,
-            senderId: widget.state.userId,
+          unawaited(
+            _playGiftGlb(displayGift, receiverId: receiverId, glbKey: glbKey),
           );
         }
         // Gift ribbon banner (sender's VIP tier from the send response,
@@ -12506,9 +12534,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         recipientIds.isEmpty) {
       return;
     }
-    // A second tap while a send is still running must not start a
-    // second loop (it would send — and charge — the batch twice).
-    if (_giftComboSending) return;
+    // Every tap sends (combo parallel): taps are never dropped while a
+    // previous batch is still in flight.
     _giftComboSending = true;
     var sentCopies = 0;
     try {
@@ -12551,33 +12578,30 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         final isFlyGift =
             (gift['video_key']?.toString().trim() ?? '').isEmpty &&
             (gift['glb_key']?.toString().trim() ?? '').isEmpty;
-        for (final id in recipientIds) {
-          if (!mounted) return;
-          final sent = await _sendGiftByDefinition(
-            gift,
-            id,
-            count: _giftComboCount,
-            playEffect: !isFlyGift,
-          );
-          if (!sent) return;
-          sentCopies += _giftComboCount;
-        }
-        if (isFlyGift) flyGifts.add(gift);
-      }
-      if (mounted && flyGifts.isNotEmpty && sentCopies > 0) {
-        for (final gift in flyGifts) {
-          final displayGift = Map<String, dynamic>.from(gift);
-          if (_giftComboCount > 1) {
-            displayGift['name'] = '${gift['name'] ?? 'Gift'} x$_giftComboCount';
-            displayGift['count'] = _giftComboCount;
-          }
+        if (isFlyGift) {
+          // Instant split effect on tap, sends run in parallel below.
           _playGiftEffect(
-            displayGift,
+            gift,
             receiverId: recipientIds.first,
             receiverIds: recipientIds,
             senderId: widget.state.userId,
           );
         }
+        final results = await Future.wait<bool>([
+          for (final id in recipientIds)
+            _sendGiftByDefinition(
+              gift,
+              id,
+              count: _giftComboCount,
+              playEffect: !isFlyGift,
+            ),
+        ]);
+        if (!results.contains(true)) return;
+        sentCopies += _giftComboCount * results.where((r) => r).length;
+        if (isFlyGift) flyGifts.add(gift);
+      }
+      if (mounted && flyGifts.isNotEmpty && sentCopies > 0) {
+        // Split effect already played instantly on tap.
         final firstReceiver = membersBySeat.values.firstWhere(
           (member) => member['user_id']?.toString() == recipientIds.first,
           orElse: () => <String, dynamic>{},
@@ -14604,6 +14628,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                             ),
                                             width: 192,
                                             height: 160,
+                                            cacheWidth: 384,
                                             fit: BoxFit.cover,
                                             errorBuilder: (_, __, ___) =>
                                                 const SizedBox(

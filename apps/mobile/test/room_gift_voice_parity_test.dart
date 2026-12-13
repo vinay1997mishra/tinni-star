@@ -38,13 +38,10 @@ void main() {
     expect(picker, contains('for (final person in recipients)'));
     expect(picker, contains("Key('room-gift-total-coins')"));
     expect(picker, contains("Key('room-gift-send-button')"));
-    expect(picker, contains("fetchedMembers = widget.state.backendConnected"));
     expect(
       picker,
-      contains(
-        "await widget.state.backend.roomMembers(roomId: widget.room.id)",
-      ),
-      reason: 'Gift Box must fetch the live member list from the server',
+      contains('final availableMembers = roomMembers;'),
+      reason: 'Gift Box opens instantly from the live-polled member list',
     );
     expect(picker, contains("'avatar_key': widget.state.avatarKey"));
     expect(
@@ -101,7 +98,7 @@ void main() {
       contains('event[\'sender_user_id\']?.toString() == widget.state.userId'),
     );
     expect(source, contains('_seenGiftEventIds.add(eventId)'));
-    expect(source, contains('_giftPlaybackQueue'));
+    expect(source, contains('unawaited(Future<void>(() async {'));
     expect(source, contains('senderName: senderName'));
     expect(source, contains('required String videoKey'));
   });
@@ -134,19 +131,19 @@ void main() {
       expect(
         sendFlow,
         contains(
-          'await _playGiftVideo(\n            displayGift,\n            receiverId: receiverId,\n            videoKey: videoKey,\n          );',
+          '_playGiftVideo(\n              displayGift,\n              receiverId: receiverId,\n              videoKey: videoKey,\n            ),',
         ),
       );
       expect(
         sendFlow,
         contains(
-          'await _playGiftGlb(\n            displayGift,\n            receiverId: receiverId,\n            glbKey: glbKey,\n          );',
+          '_playGiftGlb(displayGift, receiverId: receiverId, glbKey: glbKey),',
         ),
       );
       expect(
         sendFlow,
         contains(
-          '_playGiftEffect(\n            displayGift,\n            receiverId: receiverId,\n            senderId: widget.state.userId,\n          );',
+          '_playGiftEffect(\n        gift,\n        receiverId: receiverId,\n        senderId: widget.state.userId,\n      );',
         ),
       );
       expect(sendFlow, contains('sendRoomMessage('));

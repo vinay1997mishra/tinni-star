@@ -25,6 +25,13 @@ class GiftMediaCache {
 
   Directory? _giftDir;
   Directory? _gameDir;
+  final Map<String, File> _knownFiles = <String, File>{};
+  final Map<String, Future<File?>> _inFlight = <String, Future<File?>>{};
+
+  /// Already-downloaded file known in memory: returns synchronously so
+  /// a cached gift tile paints on the first frame, no blank flash.
+  File? knownFileForKey(String key) => _knownFiles['k:${key.trim()}'];
+  File? knownFileForUrl(String url) => _knownFiles['u:${url.trim()}'];
 
   Future<Directory> _dirFor(String name, Directory? cached) async {
     if (cached != null) return cached;
@@ -108,40 +115,58 @@ class GiftMediaCache {
   /// Cached file for [key], downloading it first if missing. Null when the
   /// key is empty or the download fails — the caller shows the emoji
   /// fallback in that case, never a spinner.
-  Future<File?> fileFor(BackendApi backend, String key) async {
+  Future<File?> fileFor(BackendApi backend, String key) {
     final trimmed = key.trim();
-    if (trimmed.isEmpty) return null;
-    try {
-      final dir = await _giftMediaDir();
-      final file = File('${dir.path}/${fileNameForKey(trimmed)}');
-      final cached = await _validFile(file);
-      if (cached != null) return cached;
-      return await _download(
-        backend.fileUrl(trimmed),
-        file,
-        headers: backend.fileHeaders,
-      );
-    } catch (_) {
-      return null;
-    }
+    if (trimmed.isEmpty) return Future<File?>.value(null);
+    final known = _knownFiles['k:$trimmed'];
+    if (known != null) return Future<File?>.value(known);
+    // Coalesce: many tiles asking for the same file share one download.
+    return _inFlight.putIfAbsent('k:$trimmed', () async {
+      try {
+        final dir = await _giftMediaDir();
+        final file = File('${dir.path}/${fileNameForKey(trimmed)}');
+        final cached = await _validFile(file);
+        final result =
+            cached ??
+            await _download(
+              backend.fileUrl(trimmed),
+              file,
+              headers: backend.fileHeaders,
+            );
+        if (result != null) _knownFiles['k:$trimmed'] = result;
+        return result;
+      } catch (_) {
+        return null;
+      } finally {
+        _inFlight.remove('k:$trimmed');
+      }
+    });
   }
 
   /// Cached file for a direct URL (game media: background, girl stills,
   /// kiss videos), downloading it first if missing. The file lives in
   /// the phone storage permanently — a later call returns it from disk
   /// and never downloads again.
-  Future<File?> fileForUrl(String url, {Map<String, String>? headers}) async {
+  Future<File?> fileForUrl(String url, {Map<String, String>? headers}) {
     final trimmed = url.trim();
-    if (trimmed.isEmpty) return null;
-    try {
-      final dir = await _gameMediaDir();
-      final file = File('${dir.path}/${fileNameForUrl(trimmed)}');
-      final cached = await _validFile(file);
-      if (cached != null) return cached;
-      return await _download(trimmed, file, headers: headers);
-    } catch (_) {
-      return null;
-    }
+    if (trimmed.isEmpty) return Future<File?>.value(null);
+    final known = _knownFiles['u:$trimmed'];
+    if (known != null) return Future<File?>.value(known);
+    return _inFlight.putIfAbsent('u:$trimmed', () async {
+      try {
+        final dir = await _gameMediaDir();
+        final file = File('${dir.path}/${fileNameForUrl(trimmed)}');
+        final cached = await _validFile(file);
+        final result =
+            cached ?? await _download(trimmed, file, headers: headers);
+        if (result != null) _knownFiles['u:$trimmed'] = result;
+        return result;
+      } catch (_) {
+        return null;
+      } finally {
+        _inFlight.remove('u:$trimmed');
+      }
+    });
   }
 
   /// The disk file for [url] when it was already downloaded, null
