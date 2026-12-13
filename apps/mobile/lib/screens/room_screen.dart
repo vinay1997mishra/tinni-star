@@ -14560,7 +14560,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               Positioned(
                 key: const Key('room-game-floating-position'),
                 right: 8,
-                bottom: 138,
+                bottom: 118,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
