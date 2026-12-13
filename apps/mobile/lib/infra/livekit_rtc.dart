@@ -183,7 +183,7 @@ class LiveKitRtcAdapter implements RtcAdapter {
     listener.on<ActiveSpeakersChangedEvent>((event) {
       final next = <String, double>{};
       for (final speaker in event.speakers) {
-        if (speaker.identity == _userId) continue;
+        // apni DP par bhi sound rings — self skip nahi
         final level = speaker.audioLevel.clamp(0.0, 1.0).toDouble();
         if (level > 0.01) next[speaker.identity] = level < 0.18 ? 0.18 : level;
       }
