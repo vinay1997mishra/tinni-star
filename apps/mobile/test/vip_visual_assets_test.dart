@@ -274,11 +274,13 @@ void main() {
       resolveVipVisualAssetUrl('vap/vip13-gorilla.mp4', fileUrl),
       '$kVipVisualR2PublicBaseUrl/vap/vip13-gorilla.mp4',
     );
+    // Purana public R2 URL GCloud asset base par rewrite hota hai
+    // (2026-12-13: app direct Cloudflare se connect nahi hoga).
     expect(
       resolveVipVisualAssetUrl(
           'https://pub-0577c2bbe5f6499eb0dd9e44ec5cae8a.r2.dev/frames/vip13-gorilla-transparent.png',
           fileUrl),
-      'https://pub-0577c2bbe5f6499eb0dd9e44ec5cae8a.r2.dev/frames/vip13-gorilla-transparent.png',
+      '$kVipVisualR2PublicBaseUrl/frames/vip13-gorilla-transparent.png',
     );
     expect(
       resolveVipVisualAssetUrl('users/abc/avatar-123.png', fileUrl),
@@ -369,7 +371,9 @@ void main() {
       'sender_vip_level': 13,
     };
     expect(giftRibbonVipLevelFromEvent(event), 13);
-    expect(giftRibbonUrlFromEvent(event), serverUrl);
+    // Server ka purana R2 ribbon URL GCloud base par rewrite.
+    expect(giftRibbonUrlFromEvent(event),
+        '$kVipVisualR2PublicBaseUrl/gift-ribbons/ribbon-royal-gold.webp');
     // No server ribbon: local mapping by sender VIP level.
     final localEvent = <String, dynamic>{'sender_vip_level': 7};
     expect(giftRibbonVipLevelFromEvent(localEvent), 7);

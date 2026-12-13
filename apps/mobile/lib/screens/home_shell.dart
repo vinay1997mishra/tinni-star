@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app/app_state.dart';
+import '../core/hidden_url.dart';
 import '../i18n/tinnistar_localization.dart';
 import '../utils/public_user_id.dart';
 import '../ui/tinni_style.dart';
@@ -3077,7 +3078,8 @@ class _OwnerBannerCard extends StatelessWidget {
     final imageUrl = asset.isEmpty
         ? ''
         : (asset.startsWith('http://') || asset.startsWith('https://')
-            ? asset
+            // Purana Cloudflare asset URL GCloud par (2026-12-13).
+            ? rewriteLegacyAssetUrl(asset)
             : state.backend.fileUrl(asset));
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
