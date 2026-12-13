@@ -19,7 +19,8 @@ class BackendApi {
   static final RegExp _moneyPath = RegExp(
     r'(gifts/send|/bet|purchase|claim|red-envelope|lucky-pouch|'
     r'weekly-signin|daily-reward|withdraw|exchange|convert|transfer|'
-    r'family/wallet/send|play/verify|lucky-game/[^/]+/join|cashout)',
+    r'family/wallet/send|play/verify|lucky-game/[^/]+/join|cashout|'
+    r'lucky777/spin)',
   );
 
   static bool isMoneyPath(String path) => _moneyPath.hasMatch(path);
@@ -2170,6 +2171,26 @@ class BackendApi {
     '/api/games/aviator/cashout',
     returnErrorBody: true,
     body: <String, dynamic>{'request_id': requestId},
+  );
+
+  /// Lucky 777 (2026-12-14): slot spin, bet coins se. H5 page
+  /// bridge se ye calls karta hai; spin request_id se hota hai
+  /// taaki retry par double spin/charge na ho. Backend reply
+  /// as-is H5 ko jata hai.
+  Future<Map<String, dynamic>?> lucky777State() =>
+      _json('GET', '/api/games/lucky777/state', returnErrorBody: true);
+
+  Future<Map<String, dynamic>?> lucky777MySpins() =>
+      _json('GET', '/api/games/lucky777/my-spins', returnErrorBody: true);
+
+  Future<Map<String, dynamic>?> lucky777Spin({
+    required int amount,
+    required String requestId,
+  }) => _json(
+    'POST',
+    '/api/games/lucky777/spin',
+    returnErrorBody: true,
+    body: <String, dynamic>{'amount': amount, 'request_id': requestId},
   );
 
   Future<List<Map<String, dynamic>>> roomMembers({

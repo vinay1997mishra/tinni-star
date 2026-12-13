@@ -810,6 +810,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       await LiveSocket.instance.disconnect('game:greedy-girl');
     } else if (page == H5Page.aviator) {
       await LiveSocket.instance.disconnect('game:aviator');
+    } else if (page == H5Page.lucky777) {
+      await LiveSocket.instance.disconnect('game:lucky777');
     }
   }
 
@@ -8034,6 +8036,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           onFruitParty: () => Navigator.pop(context, 'fruit-party'),
           onGreedyGirl: () => Navigator.pop(context, 'greedy-girl'),
           onAviator: () => Navigator.pop(context, 'aviator'),
+          onLucky777: () => Navigator.pop(context, 'lucky777'),
           onOpenRoom: (roomId) =>
               Navigator.pop(context, 'open-room:$roomId'),
           onToggleMic: _toggleMic,
@@ -8095,6 +8098,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           _overlayGameTop = null;
         });
         unawaited(_connectGameLive('aviator'));
+      }
+    } else if (selection == 'lucky777') {
+      if (mounted) {
+        setState(() {
+          _overlayGamePage = H5Page.lucky777;
+          _overlayGameTop = null;
+        });
+        unawaited(_connectGameLive('lucky777'));
       }
     }
   }
