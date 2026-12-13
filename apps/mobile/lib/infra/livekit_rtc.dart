@@ -109,7 +109,7 @@ class LiveKitRtcAdapter implements RtcAdapter {
     }
     if (authToken == null || authToken.trim().isEmpty) {
       _state = RtcConnectionState.failed;
-      throw StateError('Tinni Star session is required for voice');
+      throw StateError('Voice session is required');
     }
     await leave();
     _state = RtcConnectionState.joining;
@@ -122,7 +122,7 @@ class LiveKitRtcAdapter implements RtcAdapter {
       final serverUrl = credentials['server_url']?.toString() ?? '';
       final token = credentials['token']?.toString() ?? '';
       if (serverUrl.isEmpty || token.isEmpty) {
-        throw StateError('LiveKit voice credentials are incomplete');
+        throw StateError('Voice connection failed');
       }
       _serverUrl = serverUrl;
       await _connectRoom(token);
@@ -276,12 +276,33 @@ class LiveKitRtcAdapter implements RtcAdapter {
     return data;
   }
 
+  bool _micPublishRetryInProgress = false;
+
   @override
   Future<void> setMicPublished(bool enabled) async {
     if (_state != RtcConnectionState.joined || _room == null) {
-      throw StateError('LiveKit voice channel is not joined');
+      throw StateError('Voice is not connected');
     }
-    await _room!.localParticipant?.setMicrophoneEnabled(enabled);
+    try {
+      await _room!.localParticipant?.setMicrophoneEnabled(enabled);
+    } catch (_) {
+      // Publish can fail when the joined token predates taking the
+      // seat (listener-tier token cannot publish). Re-join once with
+      // a fresh token and retry the publish before giving up
+      // (2026-12-13 auto-mute fix). The guard stops retry loops:
+      // refreshToken() itself may call back into setMicPublished.
+      if (!enabled || _micPublishRetryInProgress) rethrow;
+      _micPublishRetryInProgress = true;
+      try {
+        await refreshToken();
+        if (_state != RtcConnectionState.joined || _room == null) {
+          throw StateError('Voice is not connected');
+        }
+        await _room!.localParticipant?.setMicrophoneEnabled(true);
+      } finally {
+        _micPublishRetryInProgress = false;
+      }
+    }
     _publishing = enabled;
   }
 
@@ -315,7 +336,7 @@ class LiveKitRtcAdapter implements RtcAdapter {
   Future<void> setCameraPublished(bool enabled) async {
     final room = _room;
     if (_state != RtcConnectionState.joined || room == null) {
-      throw StateError('LiveKit voice channel is not joined');
+      throw StateError('Voice is not connected');
     }
     await room.localParticipant?.setCameraEnabled(enabled);
     _publishingCamera = enabled;
@@ -359,7 +380,7 @@ class LiveKitRtcAdapter implements RtcAdapter {
   Future<void> publishGiftEvent(Map<String, dynamic> event) async {
     final room = _room;
     if (_state != RtcConnectionState.joined || room == null) {
-      throw StateError('LiveKit gift data channel is unavailable');
+      throw StateError('Voice is not connected');
     }
     final bytes = Uint8List.fromList(utf8.encode(jsonEncode(event)));
     if (bytes.length > 1024) {
