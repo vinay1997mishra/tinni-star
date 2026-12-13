@@ -15,6 +15,7 @@ class GamesScreen extends StatefulWidget {
     this.roomId,
     this.onFruitParty,
     this.onGreedyGirl,
+    this.onAviator,
     this.roomOwnerUserId,
     this.onGameRoom,
     this.onToggleMic,
@@ -27,6 +28,7 @@ class GamesScreen extends StatefulWidget {
   final String? roomId;
   final VoidCallback? onFruitParty;
   final VoidCallback? onGreedyGirl;
+  final VoidCallback? onAviator;
   final String? roomOwnerUserId;
   final VoidCallback? onGameRoom;
   final Future<void> Function()? onToggleMic;
@@ -109,6 +111,19 @@ class _GamesScreenState extends State<GamesScreen> {
           state: widget.state,
           queryParams: <String, String>{if (roomId.isNotEmpty) 'room': roomId},
         ),
+      ),
+    );
+  }
+
+  /// Aviator (2026-12-13): shared H5 page, bridge driven — full
+  /// screen khulta hai jab room ke bahar se aaye; room ke andar
+  /// onAviator overlay kholta hai (Greedy Girl jaisa).
+  Future<void> _openAviator() async {
+    await NavGuard.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            H5WebViewScreen(page: H5Page.aviator, state: widget.state),
       ),
     );
   }
@@ -287,6 +302,22 @@ class _GamesScreenState extends State<GamesScreen> {
               onTap:
                   widget.onGreedyGirl ??
                   () => showGreedyGirl(context, widget.state),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              key: const Key('open-aviator'),
+              leading: const Text('✈️', style: TextStyle(fontSize: 32)),
+              title: const Text(
+                'AVIATOR',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: const Text(
+                'Crash multiplier • cash out before it flies away',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: widget.onAviator ?? _openAviator,
             ),
           ),
           const SizedBox(height: 10),
