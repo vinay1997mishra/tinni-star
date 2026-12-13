@@ -14,7 +14,9 @@ void main() {
   test('the backend exposes the separate room calls, no combined state call', () {
     final api = File('lib/infra/backend_api.dart').readAsStringSync();
     expect(api, isNot(contains('roomStateOrNull')));
-    expect(api, isNot(contains('/state')));
+    // Koi combined ROOM state call nahi; games ke apne /state
+    // endpoints (jaise Lucky 777) is guard se bahar hain.
+    expect(RegExp(r"/api/rooms/[^']*/state").hasMatch(api), isFalse);
     expect(api, contains('Future<List<Map<String, dynamic>>?> roomMembersOrNull('));
     expect(api, contains("required String roomId,"));
     expect(api, contains('/members'));

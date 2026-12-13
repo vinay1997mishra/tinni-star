@@ -17,6 +17,7 @@ import '../app/app_state.dart';
 import '../core/hidden_url.dart';
 import '../infra/backend_api.dart';
 import '../infra/play_billing.dart';
+import '../screens/recharge_screen.dart';
 
 /// H5 pages the app can open.
 enum H5Page {
@@ -26,6 +27,7 @@ enum H5Page {
   girlsParty,
   greedyGirl,
   aviator,
+  lucky777,
   rocketFly,
   partyBanners,
   roomEventsBanners,
@@ -86,7 +88,8 @@ class H5Urls {
       H5Page.ludoLobby ||
       H5Page.unoLobby ||
       H5Page.uno ||
-      H5Page.aviator => true,
+      H5Page.aviator ||
+      H5Page.lucky777 => true,
       _ => false,
     };
   }
@@ -139,6 +142,10 @@ class H5Urls {
       H5Page.girlsParty => 'girls-party.html',
       H5Page.greedyGirl => 'greedy-girl.html',
       H5Page.aviator => 'aviator.html',
+      // Lucky 777 (2026-12-14): Tinni ki apni copy bucket ke
+      // tinni/ prefix par hai (app separation), Aviator jaisi
+      // direct-GCS load + ?app=tinni forced.
+      H5Page.lucky777 => 'tinni/lucky777.html',
       H5Page.rocketFly => 'rocket-fly.html',
       H5Page.partyBanners => 'party-banners.html',
       H5Page.roomEventsBanners => 'room-events-banners.html',
@@ -181,6 +188,7 @@ class H5Urls {
       H5Page.girlsParty => '/girls-party.html',
       H5Page.greedyGirl => '/greedy-girl.html',
       H5Page.aviator => '/aviator.html',
+      H5Page.lucky777 => '/tinni/lucky777.html',
       H5Page.rocketFly => '/rocket-fly.html',
       H5Page.partyBanners => '/party-banners.html',
       H5Page.cp => '/cp.html',
@@ -226,6 +234,7 @@ class H5Urls {
       H5Page.girlsParty => 'Girls Party',
       H5Page.greedyGirl => 'Greedy Girl',
       H5Page.aviator => 'Aviator',
+      H5Page.lucky777 => 'Lucky 777',
       H5Page.rocketFly => 'Rocket',
       H5Page.partyBanners => 'Party',
       H5Page.roomEventsBanners => 'Events',
@@ -465,7 +474,8 @@ class H5WebViewState extends State<H5WebView> {
     }
     if ((widget.page == H5Page.girlsParty ||
             widget.page == H5Page.greedyGirl ||
-            widget.page == H5Page.aviator) &&
+            widget.page == H5Page.aviator ||
+            widget.page == H5Page.lucky777) &&
         widget.state != null) {
       final platformController = controller.platform;
       if (platformController is AndroidWebViewController) {
@@ -661,10 +671,11 @@ class H5WebViewState extends State<H5WebView> {
       controller.loadRequest(url);
       return;
     }
-    // Aviator (2026-12-13): direct GCS load (shared bucket), bridge
-    // driven like Greedy Girl — ?app= forced, token URL me nahi,
-    // saara data window.a bridge se aata hai.
-    if (widget.page == H5Page.aviator) {
+    // Aviator (2026-12-13) + Lucky 777 (2026-12-14, tinni/ prefix
+    // wali copy): direct GCS load, bridge driven like Greedy Girl —
+    // ?app= forced, token URL me nahi, saara data window.a bridge
+    // se aata hai.
+    if (widget.page == H5Page.aviator || widget.page == H5Page.lucky777) {
       final Uri baseUri = Uri.parse(H5Urls.urlFor(widget.page));
       final Uri url = baseUri.replace(
         queryParameters: H5Urls.forcedQuery(
@@ -977,7 +988,29 @@ class H5WebViewState extends State<H5WebView> {
     final bool girls = widget.page == H5Page.girlsParty;
     final bool greedy = widget.page == H5Page.greedyGirl;
     final bool aviator = widget.page == H5Page.aviator;
-    if (!girls && !greedy && !aviator) return;
+    final bool lucky = widget.page == H5Page.lucky777;
+    if (!girls && !greedy && !aviator && !lucky) return;
+    // Lucky 777 ke apne actions sirf usi page par, aur Lucky page
+    // par dusre games ke actions nahi chalenge (galat game ka
+    // backend call kabhi nahi jayega).
+    const Set<String> luckyActions = <String>{
+      'balance',
+      'state',
+      'spin',
+      'my_spins',
+      'open_recharge',
+    };
+    // balance sab games ka shared action hai; baaki Lucky
+    // actions sirf Lucky page par, Lucky page par sirf wahi.
+    if ((lucky && !luckyActions.contains(action)) ||
+        (!lucky && action != 'balance' && luckyActions.contains(action))) {
+      _gameResult(<String, dynamic>{
+        'req': req,
+        'ok': false,
+        'error': 'unsupported_action',
+      });
+      return;
+    }
     try {
       Map<String, dynamic>? result;
       switch (action) {
@@ -1133,6 +1166,66 @@ class H5WebViewState extends State<H5WebView> {
             unawaited(state.refreshWallet(notify: false));
             result = <String, dynamic>{...result!, 'coins': state.coins};
           }
+          break;
+        case 'state':
+          // Backend reply as-is H5 ko jata hai (koi field badla
+          // ya joda nahi jata).
+          result = await state.backend.lucky777State();
+          break;
+        case 'my_spins':
+          result = await state.backend.lucky777MySpins();
+          break;
+        case 'spin':
+          final int? spinAmount = int.tryParse(
+            (msg['amount'] ?? '').toString(),
+          );
+          final String spinRequestId = (msg['request_id'] ?? '').toString();
+          if (spinAmount == null ||
+              spinAmount <= 0 ||
+              spinRequestId.isEmpty ||
+              spinRequestId.length > 80) {
+            result = <String, dynamic>{'ok': false, 'error': 'invalid_spin'};
+            break;
+          }
+          result = await state.backend.lucky777Spin(
+            amount: spinAmount,
+            requestId: spinRequestId,
+          );
+          if (result?['ok'] == true) {
+            // App ka wallet live rakho; H5 ko backend reply
+            // as-is hi jayega, usme kuch overwrite nahi hota.
+            final serverCoins = int.tryParse(
+              (result?['coins'] ?? result?['balance'] ?? '').toString(),
+            );
+            if (serverCoins != null) {
+              state.setCoinBalance(serverCoins);
+            }
+            unawaited(state.refreshWallet(notify: false));
+          }
+          break;
+        case 'open_recharge':
+          // Recharge page DIRECT niche se bottom-sheet popup ki
+          // tarah khulta hai — full page nahi, beech me koi
+          // confirm/popup nahi. Sheet band hone par wallet
+          // refresh karke naya balance H5 ko mil jata hai.
+          if (mounted) {
+            await NavGuard.showSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              showDragHandle: true,
+              builder: (sheetContext) => SizedBox(
+                height: MediaQuery.sizeOf(sheetContext).height * 0.85,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(20),
+                  ),
+                  child: RechargeScreen(state: state),
+                ),
+              ),
+            );
+          }
+          await state.refreshWallet(notify: false);
+          result = <String, dynamic>{'ok': true, 'coins': state.coins};
           break;
         default:
           result = <String, dynamic>{

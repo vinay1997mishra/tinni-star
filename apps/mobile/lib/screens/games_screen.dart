@@ -16,6 +16,7 @@ class GamesScreen extends StatefulWidget {
     this.onFruitParty,
     this.onGreedyGirl,
     this.onAviator,
+    this.onLucky777,
     this.roomOwnerUserId,
     this.onGameRoom,
     this.onToggleMic,
@@ -29,6 +30,7 @@ class GamesScreen extends StatefulWidget {
   final VoidCallback? onFruitParty;
   final VoidCallback? onGreedyGirl;
   final VoidCallback? onAviator;
+  final VoidCallback? onLucky777;
   final String? roomOwnerUserId;
   final VoidCallback? onGameRoom;
   final Future<void> Function()? onToggleMic;
@@ -124,6 +126,19 @@ class _GamesScreenState extends State<GamesScreen> {
       MaterialPageRoute<void>(
         builder: (_) =>
             H5WebViewScreen(page: H5Page.aviator, state: widget.state),
+      ),
+    );
+  }
+
+  /// Lucky 777 (2026-12-14): Aviator jaisi H5 page, bridge
+  /// driven — full screen khulta hai jab room ke bahar se aaye;
+  /// room ke andar onLucky777 overlay kholta hai.
+  Future<void> _openLucky777() async {
+    await NavGuard.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            H5WebViewScreen(page: H5Page.lucky777, state: widget.state),
       ),
     );
   }
@@ -318,6 +333,22 @@ class _GamesScreenState extends State<GamesScreen> {
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: widget.onAviator ?? _openAviator,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              key: const Key('open-lucky777'),
+              leading: const Text('🎰', style: TextStyle(fontSize: 32)),
+              title: const Text(
+                'LUCKY 777',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: const Text(
+                'Slot spin • match the reels and win coins',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: widget.onLucky777 ?? _openLucky777,
             ),
           ),
           const SizedBox(height: 10),
