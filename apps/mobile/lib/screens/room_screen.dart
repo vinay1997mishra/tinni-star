@@ -11309,11 +11309,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         popupContext = dialogContext;
         return Center(
         child: Container(
-          width: MediaQuery.sizeOf(dialogContext).width * .64,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+          width: MediaQuery.sizeOf(dialogContext).width * .512,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22.4),
           decoration: BoxDecoration(
-            color: const Color(0xFF0B0B1E),
-            borderRadius: BorderRadius.circular(12),
+            color: Colors.black.withValues(alpha: .5),
+            borderRadius: BorderRadius.circular(9.6),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -11321,9 +11321,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               Icon(
                 locked ? Icons.lock_rounded : Icons.lock_open_rounded,
                 color: Colors.white,
-                size: 64,
+                size: 51.2,
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14.4),
               Text(
                 locked
                     ? 'Has been set as a password room\n'
@@ -11336,7 +11336,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: Color(0xFF9A9AA5),
-                  fontSize: 17,
+                  fontSize: 13.6,
                   height: 1.35,
                 ),
               ),
