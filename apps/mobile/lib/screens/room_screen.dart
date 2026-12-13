@@ -3773,9 +3773,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final shownId = formatPublicUserId(profile['public_id']);
     final flag = profile['flag_emoji']?.toString().trim() ?? '';
     final level = int.tryParse(idLevel['level']?.toString() ?? '') ?? 0;
-    final activeVipLevel =
-        int.tryParse(profile['active_vip_level']?.toString() ?? '') ??
-        widget.state.vipLevel;
+    // Server profile carries vip_level (active_vip_level on newer
+    // builds); take the higher so the card animation always shows
+    // for a VIP ID, granted or bought.
+    final activeVipLevel = [
+      int.tryParse(profile['active_vip_level']?.toString() ?? '') ?? 0,
+      int.tryParse(profile['vip_level']?.toString() ?? '') ?? 0,
+      widget.state.vipLevel,
+    ].reduce((a, b) => a > b ? a : b);
     final rawVipVisuals = profile['vip_visuals'];
     final vipVisuals = rawVipVisuals is Map
         ? Map<String, dynamic>.from(rawVipVisuals)
@@ -5221,8 +5226,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final gender = profile['gender']?.toString().trim().toLowerCase() ?? '';
     final bio = profile['bio']?.toString().trim() ?? '';
     final level = int.tryParse(idLevel['level']?.toString() ?? '') ?? 0;
-    final activeVipLevel =
-        int.tryParse(profile['active_vip_level']?.toString() ?? '') ?? 0;
+    final activeVipLevel = [
+      int.tryParse(profile['active_vip_level']?.toString() ?? '') ?? 0,
+      int.tryParse(profile['vip_level']?.toString() ?? '') ?? 0,
+    ].reduce((a, b) => a > b ? a : b);
     final rawVipVisuals = profile['vip_visuals'];
     final vipVisuals = rawVipVisuals is Map
         ? Map<String, dynamic>.from(rawVipVisuals)
@@ -14532,13 +14539,25 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                         ?.toString()
                                         .trim() ??
                                     '';
+                                // VIP2+ chat bubble comes with the level
+                                // itself (no store buy/equip needed); an
+                                // equipped bubble still wins.
+                                final vipBubbleId = senderVipLevel >= 2
+                                    ? (bubbleStyleForVipTier(
+                                            vipBubbleTierForCatalogueTier(
+                                              senderVipLevel,
+                                            ),
+                                          ) ??
+                                          'bubble-dragon')
+                                    : null;
                                 final hasBubble =
                                     (bubbleId != null && bubbleId.isNotEmpty) ||
-                                    bubbleAssetKey.isNotEmpty;
+                                    bubbleAssetKey.isNotEmpty ||
+                                    vipBubbleId != null;
                                 final effectiveBubbleId =
                                     bubbleId?.isNotEmpty == true
                                     ? bubbleId!
-                                    : 'bubble-dream';
+                                    : (vipBubbleId ?? 'bubble-dream');
                                 final messageContent = Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   mainAxisSize: MainAxisSize.min,
@@ -15178,8 +15197,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         0) >=
                     4)
               Positioned(
-                // Animal entry banner (VIP4-18, entrance privilege
-                // starts at VIP4): full-width top banner with
+                // Animal entry banner (VIP4-18): full-width top banner with
                 // the arriving user's DP in its transparent circle. Sizes
                 // itself to the room width (aspect ratio per level).
                 left: 0,

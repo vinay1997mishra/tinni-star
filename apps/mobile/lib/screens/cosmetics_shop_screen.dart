@@ -38,7 +38,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
     _StoreCategory('Ring', 'ring', Icons.diamond_rounded),
     _StoreCategory('Entrance', 'entry', Icons.auto_awesome_rounded),
     _StoreCategory('Vehicles', 'vehicle', Icons.directions_car_filled_rounded),
-    _StoreCategory('VIP Banner', 'banner', Icons.flag_rounded),
+    _StoreCategory('Banner', 'banner', Icons.flag_rounded),
     _StoreCategory('Chat Box', 'bubble', Icons.chat_bubble_rounded),
     _StoreCategory('Profile Background', 'profile_background', Icons.wallpaper_rounded),
     _StoreCategory('Frame', 'frame', Icons.account_box_rounded),
@@ -177,8 +177,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
       final error = result?['error']?.toString();
       _notice(
         switch (error) {
-          'vip_level_required' =>
-            'Active VIP${result?['required_level'] ?? item['min_vip_level']} is required.',
+          'vip_level_required' => 'This item is not available yet.',
           'insufficient_coins' => 'Not enough coins.',
           'already_owned' => 'You already own this item.',
           _ => 'Purchase could not be completed.',
@@ -267,8 +266,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
       final error = result?['error']?.toString();
       _notice(
         switch (error) {
-          'vip_level_required' =>
-            'The recipient needs active VIP${result?['required_level'] ?? item['min_vip_level']}.',
+          'vip_level_required' => 'This item is not available yet.',
           'insufficient_coins' => 'Not enough coins.',
           'already_owned' => 'The recipient already owns this item.',
           'recipient_not_found' => 'Recipient ID was not found.',
@@ -292,12 +290,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
       await widget.state.refreshCosmetics();
       await _load();
     } else {
-      final error = result?['error']?.toString();
-      _notice(
-        error == 'vip_level_required'
-            ? 'Required active VIP is not available.'
-            : 'Could not equip this item.',
-      );
+      _notice('Could not equip this item.');
     }
     if (mounted) setState(() => _busy.remove(id));
   }
@@ -637,9 +630,8 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
         int.tryParse(item['duration_days']?.toString() ?? '') ?? 0;
     final rewardOnly = item['reward_only'] == true;
     final zeroCoinBuy = price == 0 && _zeroCoinBuyFrameIds.contains(id);
-    final canUse = requiredLevel <= 0 ||
-        (widget.state.vipIsActive &&
-            widget.state.vipLevel >= requiredLevel);
+    // Store items are buyable by anyone; level items come with the
+    // level itself and never show in the store.
     final busy = _busy.contains(id);
 
     return Card(
@@ -686,9 +678,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
                 Text(
                   rewardOnly
                       ? 'Rocket reward • limited time'
-                      : requiredLevel > 0
-                          ? 'VIP$requiredLevel • ${durationDays <= 0 ? 'Permanent' : '$durationDays days'}'
-                          : (durationDays <= 0 ? 'Permanent' : '$durationDays days'),
+                      : (durationDays <= 0 ? 'Permanent' : '$durationDays days'),
                   style: const TextStyle(
                     fontSize: 10,
                     color: Color(0xFFD0BBFF),
@@ -708,7 +698,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                if (active && canUse)
+                if (active)
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
@@ -717,7 +707,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
                       label: Text('Using'),
                     ),
                   )
-                else if (owned != null && canUse)
+                else if (owned != null)
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
@@ -729,8 +719,7 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
                   Row(
                     children: [
                       Expanded(
-                        child: canUse
-                            ? SizedBox(
+                        child: SizedBox(
                                 height: 38,
                                 child: FilledButton(
                                   style: FilledButton.styleFrom(
@@ -756,24 +745,6 @@ class _CosmeticsShopScreenState extends State<CosmeticsShopScreen> {
                                   ),
                                 ),
                               )
-                            : SizedBox(
-                                height: 38,
-                                child: OutlinedButton(
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  onPressed: null,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      'VIP$requiredLevel',
-                                      maxLines: 1,
-                                      softWrap: false,
-                                    ),
-                                  ),
-                                ),
-                              ),
                       ),
                       const SizedBox(width: 5),
                       Expanded(

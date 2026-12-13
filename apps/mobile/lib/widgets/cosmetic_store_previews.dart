@@ -1451,7 +1451,7 @@ class EntranceNameplatePreview extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: palette.first),
                   ),
-                  child: Text('VIP$parsed', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
+                  child: Text('Lv $parsed', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
                 ),
               ],
             ),
@@ -1596,7 +1596,7 @@ class ProfileCardCosmeticPreview extends StatelessWidget {
                   border: Border.all(color: colors.first),
                 ),
                 child: Text(
-                  'VIP$vipLevel',
+                  'Lv $vipLevel',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w800,
