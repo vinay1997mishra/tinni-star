@@ -39,9 +39,11 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
   // PNG lives on the phone disk and shows instantly with no network.
   File? _cachedImageFile;
 
+
   @override
   void initState() {
     super.initState();
+    _cachedImageFile = GiftMediaCache.instance.knownFileForKey(widget.assetKey);
     unawaited(_configureVideo());
     unawaited(_loadCachedImage());
   }
@@ -132,6 +134,7 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
       if (cachedFile != null) {
         return Image.file(
           cachedFile,
+          cacheWidth: 384,
           fit: widget.fit,
           errorBuilder: (_, __, ___) => _blankFallback(),
         );

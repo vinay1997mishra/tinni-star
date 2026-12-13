@@ -61,7 +61,7 @@ void main() {
     final shell = File('lib/screens/home_shell.dart').readAsStringSync();
     expect(shell, contains('_checkCpInvite()'));
     expect(shell, contains('Timer.periodic('));
-    expect(shell, contains('const Duration(seconds: 30)'));
+    expect(shell, contains('const Duration(seconds: 45)'));
     expect(shell, contains('didChangeAppLifecycleState'));
     expect(shell, contains('AppLifecycleState.resumed'));
     expect(shell, contains('WidgetsBindingObserver'));

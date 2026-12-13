@@ -160,7 +160,8 @@ class H5Urls {
   }
 
   static String urlFor(H5Page page) {
-    final String t = DateTime.now().millisecondsSinceEpoch.toString();
+    final DateTime _now = DateTime.now();
+    final String t = '${_now.year}${_now.month}${_now.day}';
     // Direct-GCS pages (2026-12-10 room events, 2026-12-11 GCloud
     // games): the files live only in the shared public bucket, NOT
     // in this app's private R2 — load them direct from GCS, never
@@ -609,14 +610,12 @@ class H5WebViewState extends State<H5WebView> {
     // build their own Authorization header — same as the room-events
     // branch below, which the Worker itself also accepts (?token=).
     if (H5Urls.isGcloudGame(widget.page)) {
-      final String t = DateTime.now().millisecondsSinceEpoch.toString();
       final String? token = BackendApi.sessionToken;
       final AppState? state = widget.state;
       final Uri url = Uri.parse(H5Urls.urlFor(widget.page)).replace(
         queryParameters: H5Urls.forcedQuery(
           extra: widget.queryParams,
           forced: <String, String>{
-            't': t,
             'api': H5Urls.gcloudApiBase,
             'app': BackendApi.appId,
             if (state != null && state.userId.trim().isNotEmpty)
@@ -639,13 +638,11 @@ class H5WebViewState extends State<H5WebView> {
     // with the session `?token=`; without them it shows its built-ins.
     if (widget.page == H5Page.roomEventsBanners ||
         widget.page == H5Page.roomEvents) {
-      final String t = DateTime.now().millisecondsSinceEpoch.toString();
       final String? token = BackendApi.sessionToken;
       final Uri url = Uri.parse(H5Urls.urlFor(widget.page)).replace(
         queryParameters: H5Urls.forcedQuery(
           extra: widget.queryParams,
           forced: <String, String>{
-            't': t,
             'app': BackendApi.appId,
             if (token != null && token.trim().isNotEmpty)
               'token': token.trim(),
@@ -673,7 +670,6 @@ class H5WebViewState extends State<H5WebView> {
       return;
     }
     final String? token = BackendApi.sessionToken;
-    final String t = DateTime.now().millisecondsSinceEpoch.toString();
     final Uri signedUri = Uri.parse(signed);
     // Audit fix 2026-12-06 (§5.2 #15): the session JWT rides in the
     // Authorization header, never in the URL query (?token=…) where
@@ -686,7 +682,6 @@ class H5WebViewState extends State<H5WebView> {
           ...?widget.queryParams,
         },
         forced: <String, String>{
-          't': t,
           'app': BackendApi.appId,
         // Worker-backed H5 pages (CP / Family / Ranking / Weekly /
         // Wishing Well / Room gift ranking) read `userId` + `token`
@@ -961,7 +956,7 @@ class H5WebViewState extends State<H5WebView> {
       Map<String, dynamic>? result;
       switch (action) {
         case 'balance':
-          await state.refreshWallet(notify: false);
+          unawaited(state.refreshWallet(notify: false));
           result = <String, dynamic>{'ok': true, 'coins': state.coins};
           break;
         case 'round':
@@ -1028,7 +1023,15 @@ class H5WebViewState extends State<H5WebView> {
                   requestId: requestId,
                 );
           if (result?['ok'] == true) {
-            await state.refreshWallet(notify: false);
+            final serverCoins = int.tryParse(
+              (result?['coins'] ?? result?['balance'] ?? '').toString(),
+            );
+            if (serverCoins != null) {
+              state.setCoinBalance(serverCoins);
+            } else {
+              state.setCoinBalance(state.coins - amount);
+            }
+            unawaited(state.refreshWallet(notify: false));
             result = <String, dynamic>{...result!, 'coins': state.coins};
           }
           break;

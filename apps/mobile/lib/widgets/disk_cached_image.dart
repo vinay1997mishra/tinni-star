@@ -39,6 +39,7 @@ class _DiskCachedImageState extends State<DiskCachedImage> {
   @override
   void initState() {
     super.initState();
+    _file = GiftMediaCache.instance.knownFileForUrl(widget.url);
     _load();
   }
 
@@ -65,13 +66,13 @@ class _DiskCachedImageState extends State<DiskCachedImage> {
     if (file != null) {
       return Image.file(
         file,
+        cacheWidth: 512,
         fit: widget.fit,
         width: widget.width,
         height: widget.height,
         alignment: widget.alignment,
         filterQuality: widget.filterQuality,
-        errorBuilder: (_, _, _) =>
-            widget.fallback ?? const SizedBox.shrink(),
+        errorBuilder: (_, _, _) => widget.fallback ?? const SizedBox.shrink(),
       );
     }
     return widget.fallback ?? const SizedBox.shrink();
