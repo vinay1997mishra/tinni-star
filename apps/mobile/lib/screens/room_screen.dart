@@ -11067,6 +11067,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               : Icons.volume_up_rounded,
           onTap: _toggleRoomSound,
         ),
+        // BGM hamesha dikhega, seat par ho ya na ho (Mr. Wrong,
+        // 2026-12-14: BGM option kaha gaya). Seat par na ho to tap
+        // par seat lene ka msg aata hai, option gayab nahi hota.
+        _BasicTool(
+          label: 'BGM',
+          icon: Icons.music_note_rounded,
+          onTap: _showRoomMusic,
+        ),
         _BasicTool(
           label: 'Room mode',
           icon: Icons.tune_rounded,
