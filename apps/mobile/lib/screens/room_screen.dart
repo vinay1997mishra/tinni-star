@@ -2237,7 +2237,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   title: const Text('Private room'),
                   subtitle: Text(
                     roomLocked
-                        ? 'Password ${roomLockCode ?? ''}'
+                        ? 'Password${roomLockCode ?? ''}'
                         : 'Anyone can enter',
                   ),
                   value: roomLocked,
@@ -2901,24 +2901,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   value: locked,
                   onChanged: (value) => setDialogState(() => locked = value),
                 ),
+                // Mr. Wrong (2026-12-13): the automatic 4-digit
+                // password shows small, right under the lock option.
                 if (locked)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: TinniPalette.panel2,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: TinniPalette.gold.withValues(alpha: .45),
-                      ),
-                    ),
-                    child: Text(
-                      roomLockCode == null
-                          ? 'A secure 5-digit room code will be generated after Save.'
-                          : 'Current room code: $roomLockCode',
-                      style: const TextStyle(
-                        color: TinniPalette.gold,
-                        fontWeight: FontWeight.w800,
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 2, bottom: 4),
+                      child: Text(
+                        roomLockCode == null
+                            ? '4-digit password will be generated after Save.'
+                            : 'Password$roomLockCode',
+                        style: const TextStyle(
+                          color: TinniPalette.gold,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ),
@@ -3106,6 +3103,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     name.dispose();
     announcement.dispose();
     if (result == null || !mounted) return;
+    final wasLocked = roomLocked;
     final saved = await widget.state.backend.saveRoomSettingsResult(
       roomId: widget.room.id,
       userId: widget.state.userId,
@@ -3161,6 +3159,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     });
     // toast after a room edit saves.
     _showRoomToast('Edited successfully');
+    if (wasLocked != roomLocked && mounted) {
+      await _showPasswordRoomPopup(roomLocked);
+      if (!mounted) return;
+    }
     // Room onboarding rewards (one-time, owner only): "Change room name
     // once" +68 coins, "Set room announcements of >= 20 words"
     // +101 coins.
@@ -3268,23 +3270,23 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           keyboardType: TextInputType.number,
           inputFormatters: <TextInputFormatter>[
             FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(5),
+            LengthLimitingTextInputFormatter(4),
           ],
-          maxLength: 5,
+          maxLength: 4,
           textInputAction: TextInputAction.done,
           decoration: InputDecoration(
-            labelText: '5-digit room code',
+            labelText: '4-digit room password',
             counterText: '',
             errorText: invalid ? 'Wrong room code' : null,
           ),
           onSubmitted: (value) {
-            if (RegExp(r'^\d{5}$').hasMatch(value.trim())) {
+            if (RegExp(r'^\d{4}$').hasMatch(value.trim())) {
               Navigator.pop(dialogContext, value.trim());
             } else {
               // Tap feedback (2026-12-07): a short code used to make the
               // submit do nothing at all — tell the user instead.
               ScaffoldMessenger.of(dialogContext).showSnackBar(
-                const SnackBar(content: Text('Enter the 5-digit room code')),
+                const SnackBar(content: Text('Enter the 4-digit room password')),
               );
             }
           },
@@ -3297,13 +3299,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           FilledButton(
             onPressed: () {
               final value = controller.text.trim();
-              if (RegExp(r'^\d{5}$').hasMatch(value)) {
+              if (RegExp(r'^\d{4}$').hasMatch(value)) {
                 Navigator.pop(dialogContext, value);
               } else {
                 // Tap feedback (2026-12-07): a short code used to make the
                 // button do nothing at all — tell the user instead.
                 ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  const SnackBar(content: Text('Enter the 5-digit room code')),
+                  const SnackBar(content: Text('Enter the 4-digit room password')),
                 );
               }
             },
@@ -10766,28 +10768,47 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                 },
                               ),
                             if (isRoomHost)
-                              SwitchListTile(
-                                secondary: Icon(
-                                  roomLocked
-                                      ? Icons.lock_rounded
-                                      : Icons.lock_open_rounded,
-                                  color: TinniPalette.gold,
+                              // StatefulBuilder so the switch and the
+                              // small password text under it refresh
+                              // in this sheet right after locking
+                              // (the sheet route does not rebuild on
+                              // the room screen's setState).
+                              StatefulBuilder(
+                                builder: (sheetContext, setSheetState) =>
+                                    SwitchListTile(
+                                  secondary: Icon(
+                                    roomLocked
+                                        ? Icons.lock_rounded
+                                        : Icons.lock_open_rounded,
+                                    color: TinniPalette.gold,
+                                  ),
+                                  title: const Text('Room Lock'),
+                                  subtitle: Text(
+                                    roomLocked
+                                        ? (roomLockCode == null
+                                              ? '4-digit password active'
+                                              : 'Password$roomLockCode')
+                                        : 'Off',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                  value: roomLocked,
+                                  onChanged: (value) async {
+                                    final ok = await _saveRoomConfiguration(
+                                      locked: value,
+                                    );
+                                    if (ok && mounted) {
+                                      setState(() {});
+                                      setSheetState(() {});
+                                      Navigator.pop(sheetContext);
+                                      await Future<void>.delayed(
+                                        const Duration(milliseconds: 220),
+                                      );
+                                      if (mounted) {
+                                        await _showPasswordRoomPopup(value);
+                                      }
+                                    }
+                                  },
                                 ),
-                                title: const Text('Room Lock'),
-                                subtitle: Text(
-                                  roomLocked
-                                      ? (roomLockCode == null
-                                            ? '5-digit code active'
-                                            : 'Code: $roomLockCode')
-                                      : 'Off',
-                                ),
-                                value: roomLocked,
-                                onChanged: (value) async {
-                                  final ok = await _saveRoomConfiguration(
-                                    locked: value,
-                                  );
-                                  if (ok && mounted) setState(() {});
-                                },
                               ),
                             if (isRoomHost)
                               ListTile(
@@ -10869,7 +10890,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // Basic tools panel: 5-column grid, semi-transparent.
     final onSeat = mySeat != null;
     final privateSubtext = roomLocked && roomLockCode != null
-        ? 'Password $roomLockCode'
+        ? 'Password$roomLockCode'
         : null;
     final publicLabel = publicScreenEnabled
         ? 'Public Screen'
@@ -10917,8 +10938,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           onTap: _showBasicToolsSeat,
         ),
         _BasicTool(
-          label: 'Private room',
-          icon: Icons.home_rounded,
+          label: 'Password Room',
+          icon: roomLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
           subtext: privateSubtext,
           onTap: _togglePrivateRoom,
         ),
@@ -11001,8 +11022,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           onTap: _showBasicToolsSeat,
         ),
         _BasicTool(
-          label: 'Private room',
-          icon: Icons.home_rounded,
+          label: 'Password Room',
+          icon: roomLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
           subtext: privateSubtext,
           onTap: _togglePrivateRoom,
         ),
@@ -11269,49 +11290,75 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final ok = await _saveRoomConfiguration(locked: next);
     if (!ok || !mounted) return;
     setState(() {});
-    if (!next) return;
-    // Lock overlay ().
-    await NavGuard.showPopup<void>(
+    await _showPasswordRoomPopup(next);
+  }
+
+  /// Password Room popup (Mr. Wrong screenshots, 2026-12-13): shown
+  /// only to the room owner, for 2 seconds, then it disappears by
+  /// itself. Locking shows the closed lock with the new automatic
+  /// 4-digit password; unlocking shows the open lock.
+  Future<void> _showPasswordRoomPopup(bool locked) async {
+    if (!isRoomHost || !mounted) return;
+    final code = roomLockCode ?? '';
+    BuildContext? popupContext;
+    final popup = NavGuard.showPopup<void>(
       context: context,
       barrierDismissible: true,
-      builder: (dialogContext) => Center(
+      barrierColor: Colors.transparent,
+      builder: (dialogContext) {
+        popupContext = dialogContext;
+        return Center(
         child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 48),
+          width: MediaQuery.sizeOf(dialogContext).width * .64,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: .85),
-            borderRadius: BorderRadius.circular(16),
+            color: const Color(0xFF0B0B1E),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.lock_rounded, color: Colors.white, size: 48),
-              const SizedBox(height: 14),
-              const Text(
-                'The room has been set as private',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'A password is required to enter the room: ${roomLockCode ?? ''}',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 14),
+              Icon(
+                locked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                color: Colors.white,
+                size: 64,
               ),
               const SizedBox(height: 18),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('OK'),
+              Text(
+                locked
+                    ? 'Has been set as a password room\n'
+                          'Entering the room requires a\n'
+                          'password: $code'
+                    : 'No password required to enter the\n'
+                          'room\n'
+                          'All unbanned users have access to\n'
+                          'the room',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Color(0xFF9A9AA5),
+                  fontSize: 17,
+                  height: 1.35,
+                ),
               ),
             ],
           ),
         ),
-      ),
+        );
+      },
     );
+    unawaited(
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        // Only close the popup itself, never the room under it if
+        // the owner already dismissed the popup by tapping outside.
+        final ctx = popupContext;
+        if (ctx != null &&
+            ctx.mounted &&
+            ModalRoute.of(ctx)?.isCurrent == true) {
+          Navigator.of(ctx).pop();
+        }
+      }),
+    );
+    await popup;
   }
 
   void _showRoomToast(String message) {
@@ -11727,6 +11774,22 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                     );
                   },
                 ),
+              ListTile(
+                key: const Key('room-speaker-menu'),
+                leading: Icon(
+                  speakerphoneOn
+                      ? Icons.volume_up_rounded
+                      : Icons.hearing_rounded,
+                ),
+                title: Text(speakerphoneOn ? 'Use earpiece' : 'Use speaker'),
+                subtitle: Text(voiceStatus),
+                onTap: rtc == null
+                    ? null
+                    : () {
+                        Navigator.pop(sheetContext);
+                        _toggleSpeaker();
+                      },
+              ),
               if (!isRoomHost)
                 ListTile(
                   leading: Icon(
@@ -13143,6 +13206,31 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _roomHeaderButton({
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: IconButton(
+        key: key,
+        onPressed: onPressed,
+        tooltip: tooltip,
+        style: IconButton.styleFrom(
+          backgroundColor: Colors.black.withValues(alpha: .42),
+          foregroundColor: Colors.white,
+          fixedSize: const Size(40, 40),
+          minimumSize: const Size(40, 40),
+          padding: EdgeInsets.zero,
+          shape: const CircleBorder(),
+        ),
+        icon: Icon(icon, size: 20),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final spec = SeatLayoutSpec.forCount(roomSeatCount);
@@ -13158,90 +13246,156 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         backgroundColor: _roomThemeColor,
         appBar: AppBar(
           automaticallyImplyLeading: false,
-          title: Row(
-            children: [
-              InkWell(
-                key: const Key('room-dp-settings'),
-                onTap: _openRoomMenu,
-                customBorder: const CircleBorder(),
-                child: CircleAvatar(
-                  radius: 19,
-                  backgroundImage: roomAvatarKey == null
-                      ? null
-                      : NetworkImage(
-                          widget.state.backend.fileUrl(roomAvatarKey!),
-                          headers: widget.state.backend.fileHeaders,
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          titleSpacing: 10,
+          title: InkWell(
+            key: const Key('room-dp-settings'),
+            onTap: _openRoomMenu,
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: .42),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: roomAvatarKey == null
+                          ? const ColoredBox(
+                              color: Color(0xFF2A2140),
+                              child: Icon(Icons.mic_rounded, size: 20),
+                            )
+                          : Image.network(
+                              widget.state.backend.fileUrl(roomAvatarKey!),
+                              headers: widget.state.backend.fileHeaders,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const ColoredBox(
+                                color: Color(0xFF2A2140),
+                                child: Icon(Icons.mic_rounded, size: 20),
+                              ),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                roomName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            // Heart with golden wings tag.
+                            Stack(
+                              clipBehavior: Clip.none,
+                              alignment: Alignment.center,
+                              children: [
+                                Positioned(
+                                  left: -9,
+                                  child: Icon(
+                                    Icons.flutter_dash_rounded,
+                                    size: 13,
+                                    color: Color(0xFFFFC94D),
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.favorite_rounded,
+                                  size: 19,
+                                  color: Color(0xFFFF5C8A),
+                                ),
+                                Positioned(
+                                  right: -9,
+                                  child: Transform.flip(
+                                    flipX: true,
+                                    child: Icon(
+                                      Icons.flutter_dash_rounded,
+                                      size: 13,
+                                      color: Color(0xFFFFC94D),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(width: 9),
+                          ],
                         ),
-                  child: roomAvatarKey == null
-                      ? const Icon(Icons.mic_rounded, size: 18)
-                      : null,
-                ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      roomName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                        const SizedBox(height: 2),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 15,
+                              height: 15,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(0xFF5A5A5A),
+                              ),
+                              child: const Icon(
+                                Icons.home_rounded,
+                                size: 10,
+                                color: Colors.white70,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'UID:${formatPublicUserId(widget.room.roomNumber)}',
+                              maxLines: 1,
+                              style: const TextStyle(
+                                color: Colors.white60,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                    Text(
-                      'ID ${formatPublicUserId(widget.room.roomNumber)} • ${switch (roomMode) {
-                        'game' => 'Game Room',
-                        'live' => 'Live Room',
-                        _ => 'Voice Room',
-                      }} • ${roomPartyMode == 'Event hosting mode' ? 'Event Mode' : 'Friends Party'} • $voiceStatus',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
           actions: [
-            IconButton(
-              onPressed: rtc == null ? null : _toggleSpeaker,
-              tooltip: speakerphoneOn ? 'Use earpiece' : 'Use speaker',
-              icon: TinniGlowIcon(
-                icon: speakerphoneOn
-                    ? Icons.volume_up_rounded
-                    : Icons.hearing_rounded,
-                size: 18,
-                boxSize: 34,
-              ),
+            _roomHeaderButton(
+              key: const Key('room-header-flag'),
+              icon: Icons.flag_rounded,
+              tooltip: 'Report room',
+              onPressed: () => _reportRoom(),
             ),
-            if (roomMode == 'live')
-              IconButton(
-                onPressed: mySeat == null ? null : _toggleCamera,
-                tooltip: cameraPublished ? 'Turn camera off' : 'Turn camera on',
-                icon: TinniGlowIcon(
-                  icon: cameraPublished
-                      ? Icons.videocam_off_rounded
-                      : Icons.videocam_rounded,
-                  size: 18,
-                  boxSize: 34,
-                ),
-              ),
-            IconButton(
-              onPressed: _showRoomShareSheet,
+            _roomHeaderButton(
+              key: const Key('room-header-share'),
+              icon: Icons.ios_share_rounded,
               tooltip: 'Share room',
-              icon: const TinniGlowIcon(
-                icon: Icons.share_rounded,
-                size: 18,
-                boxSize: 34,
-              ),
+              onPressed: _showRoomShareSheet,
             ),
-            IconButton(
-              onPressed: _openExitMenu,
+            _roomHeaderButton(
+              key: const Key('room-header-power'),
+              icon: Icons.power_settings_new_rounded,
               tooltip: 'Exit or minimize',
-              icon: const TinniGlowIcon(
-                icon: Icons.power_settings_new_rounded,
-                size: 18,
-                boxSize: 34,
-              ),
+              onPressed: _openExitMenu,
             ),
+            const SizedBox(width: 8),
           ],
         ),
         body: Stack(
@@ -13426,81 +13580,82 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           ),
                         ),
                         const Spacer(),
-                        TinniPanel(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 4,
-                          ),
+                        // Online count pill: one avatar, then a light pill
+                        // with a person icon and the number.
+                        GestureDetector(
+                          key: const Key('room-online-pill'),
                           onTap: _openRoomMembers,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (roomMembers.isNotEmpty)
-                                SizedBox(
-                                  width:
-                                      28.0 +
-                                      ((roomMembers.take(3).length - 1) * 17.0),
-                                  height: 28,
-                                  child: Stack(
-                                    children: [
-                                      for (
-                                        var index = 0;
-                                        index < roomMembers.take(3).length;
-                                        index++
-                                      )
-                                        Positioned(
-                                          left: index * 17.0,
-                                          child: GestureDetector(
-                                            onTap: _openRoomMembers,
-                                            child: CircleAvatar(
-                                              radius: 13,
-                                              backgroundColor:
-                                                  TinniPalette.panel2,
-                                              backgroundImage:
-                                                  roomMembers[index]['avatar_key']
-                                                          ?.toString()
-                                                          .isNotEmpty ==
-                                                      true
-                                                  ? NetworkImage(
-                                                      widget.state.backend.fileUrl(
-                                                        roomMembers[index]['avatar_key']
-                                                            .toString(),
-                                                      ),
-                                                      headers: widget
-                                                          .state
-                                                          .backend
-                                                          .fileHeaders,
-                                                    )
-                                                  : null,
-                                              child:
-                                                  roomMembers[index]['avatar_key']
-                                                          ?.toString()
-                                                          .isNotEmpty ==
-                                                      true
-                                                  ? null
-                                                  : const Icon(
-                                                      Icons.person_rounded,
-                                                      size: 13,
-                                                    ),
-                                            ),
-                                          ),
+                              CircleAvatar(
+                                radius: 14,
+                                backgroundColor: TinniPalette.panel2,
+                                backgroundImage:
+                                    roomMembers.isNotEmpty &&
+                                        roomMembers.first['avatar_key']
+                                                ?.toString()
+                                                .isNotEmpty ==
+                                            true
+                                    ? NetworkImage(
+                                        widget.state.backend.fileUrl(
+                                          roomMembers.first['avatar_key']
+                                              .toString(),
                                         ),
-                                    ],
-                                  ),
-                                )
-                              else
-                                const Icon(
-                                  Icons.groups_rounded,
-                                  size: 17,
-                                  color: TinniPalette.cream,
+                                        headers:
+                                            widget.state.backend.fileHeaders,
+                                      )
+                                    : null,
+                                child:
+                                    roomMembers.isNotEmpty &&
+                                        roomMembers.first['avatar_key']
+                                                ?.toString()
+                                                .isNotEmpty ==
+                                            true
+                                    ? null
+                                    : const Icon(
+                                        Icons.person_rounded,
+                                        size: 14,
+                                      ),
+                              ),
+                              const SizedBox(width: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
                                 ),
-                              const SizedBox(width: 5),
-                              Text(
-                                '${roomMembers.length}',
-                                style: const TextStyle(
-                                  color: TinniPalette.cream,
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 11,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: .88),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 20,
+                                      height: 20,
+                                      alignment: Alignment.center,
+                                      decoration: const BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: Color(0xFF3A3A3A),
+                                      ),
+                                      child: const Icon(
+                                        Icons.person_rounded,
+                                        size: 13,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Text(
+                                      '${roomMembers.length}',
+                                      style: const TextStyle(
+                                        color: Color(0xFF222222),
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 3),
+                                  ],
                                 ),
                               ),
                             ],
@@ -13638,8 +13793,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           ? tierSize
                           : widthSeatDiameter);
                       final rowLabelSpace = compactSeats
-                          ? 18.0
-                          : (diameter < 48 ? 28.0 : 38.0);
+                          ? 30.0
+                          : (diameter < 48 ? 36.0 : 44.0);
                       final gridHeight = (diameter + rowLabelSpace) * spec.rows;
                       final seatWidth = (diameter + (diameter < 44 ? 8 : 16))
                           .clamp(38.0, 78.0)
@@ -13739,13 +13894,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                       height: diameter,
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
+                                        // Golden throne frame is painted by
+                                        // _ThroneSeatArt; the border only
+                                        // highlights my own seat.
                                         border: Border.all(
                                           width: mine ? 3 : 1.2,
                                           color: mine
                                               ? TinniPalette.brightGold
-                                              : effectsEnabled
-                                              ? _seatThemeAccent
-                                              : TinniPalette.bronze,
+                                              : Colors.transparent,
                                         ),
                                         boxShadow: effectsEnabled
                                             ? [
@@ -13758,91 +13914,150 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                             : null,
                                       ),
                                       child: member != null
-                                          ? VipAnimatedFrame.auto(
-                                              // Auto-sizing: the frame reads the
-                                              // seat diameter at runtime (the seat
-                                              // container is diameter x diameter)
-                                              // and scales ring/gems/head/plate
-                                              // proportionally. No fixed size.
-                                              enabled:
-                                                  activeFrame != null ||
-                                                  seatFrameAssetUrl != null ||
-                                                  vipLevel >= 7 ||
-                                                  (vipLevel >= 16 && micOn),
-                                              level: frameTier,
-                                              styleId: activeFrame,
-                                              assetUrl: seatFrameAssetUrl,
-                                              // VAP alpha-video: only when the
-                                              // frame shown IS the animal frame
-                                              // (custom frames have no VAP video
-                                              // and show the still).
-                                              videoUrl:
-                                                  vipFrameVapUrlForDisplay(
-                                                    activeFrameAssetKey,
-                                                    vipLevel,
-                                                  ),
-                                              assetHeaders: widget
-                                                  .state
-                                                  .backend
-                                                  .fileHeaders,
-                                              child: CircleAvatar(
-                                                radius: (diameter / 2) - 1,
-                                                backgroundImage:
-                                                    avatar != null &&
-                                                        avatar.isNotEmpty
-                                                    ? NetworkImage(
-                                                        widget.state.backend
-                                                            .fileUrl(avatar),
-                                                        headers: widget
-                                                            .state
-                                                            .backend
-                                                            .fileHeaders,
-                                                      )
-                                                    : null,
-                                                child: Stack(
-                                                  alignment:
-                                                      Alignment.bottomRight,
-                                                  children: [
-                                                    if (avatar == null ||
-                                                        avatar.isEmpty)
-                                                      const Center(
-                                                        child: Icon(
-                                                          Icons.person_rounded,
-                                                        ),
+                                          ? Stack(
+                                              clipBehavior: Clip.none,
+                                              children: [
+                                                VipAnimatedFrame.auto(
+                                                  // Auto-sizing: the frame reads the
+                                                  // seat diameter at runtime (the seat
+                                                  // container is diameter x diameter)
+                                                  // and scales ring/gems/head/plate
+                                                  // proportionally. No fixed size.
+                                                  enabled:
+                                                      activeFrame != null ||
+                                                      seatFrameAssetUrl !=
+                                                          null ||
+                                                      vipLevel >= 7 ||
+                                                      (vipLevel >= 16 && micOn),
+                                                  level: frameTier,
+                                                  styleId: activeFrame,
+                                                  assetUrl: seatFrameAssetUrl,
+                                                  // VAP alpha-video: only when the
+                                                  // frame shown IS the animal frame
+                                                  // (custom frames have no VAP video
+                                                  // and show the still).
+                                                  videoUrl:
+                                                      vipFrameVapUrlForDisplay(
+                                                        activeFrameAssetKey,
+                                                        vipLevel,
                                                       ),
-                                                    Icon(
-                                                      micOn
-                                                          ? Icons.mic_rounded
-                                                          : Icons
-                                                                .mic_off_rounded,
+                                                  assetHeaders: widget
+                                                      .state
+                                                      .backend
+                                                      .fileHeaders,
+                                                  child: CircleAvatar(
+                                                    radius: (diameter / 2) - 1,
+                                                    backgroundImage:
+                                                        avatar != null &&
+                                                            avatar.isNotEmpty
+                                                        ? NetworkImage(
+                                                            widget.state.backend
+                                                                .fileUrl(
+                                                                  avatar,
+                                                                ),
+                                                            headers: widget
+                                                                .state
+                                                                .backend
+                                                                .fileHeaders,
+                                                          )
+                                                        : null,
+                                                    child: Stack(
+                                                      alignment:
+                                                          Alignment.bottomRight,
+                                                      children: [
+                                                        if (avatar == null ||
+                                                            avatar.isEmpty)
+                                                          const Center(
+                                                            child: Icon(
+                                                              Icons
+                                                                  .person_rounded,
+                                                            ),
+                                                          ),
+                                                        Icon(
+                                                          micOn
+                                                              ? Icons
+                                                                    .mic_rounded
+                                                              : Icons
+                                                                    .mic_off_rounded,
+                                                          size: diameter < 48
+                                                              ? 11
+                                                              : 13,
+                                                          color: Colors.white,
+                                                        ),
+                                                        if (showGiftImpact)
+                                                          Positioned.fill(
+                                                            child:
+                                                                _buildSeatGiftImpactEffect(
+                                                                  diameter,
+                                                                ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                                // DP sits inside the same
+                                                // golden decorative frame.
+                                                Positioned.fill(
+                                                  child: IgnorePointer(
+                                                    child: _ThroneSeatArt(
+                                                      host: seat == 0,
+                                                      throne: false,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            )
+                                          : Stack(
+                                              clipBehavior: Clip.none,
+                                              children: [
+                                                // Empty seat shows the
+                                                // throne: red for Host,
+                                                // green for the rest.
+                                                // Locked seat + lock are
+                                                // both 60% transparent.
+                                                Positioned.fill(
+                                                  child: Opacity(
+                                                    opacity:
+                                                        lockedSeats.contains(
+                                                          seat,
+                                                        )
+                                                        ? 0.40
+                                                        : 1,
+                                                    child: _ThroneSeatArt(
+                                                      host: seat == 0,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (lockedSeats.contains(seat))
+                                                  Center(
+                                                    child: Opacity(
+                                                      opacity: 0.40,
+                                                      child: Icon(
+                                                        Icons.lock_rounded,
+                                                        size: diameter < 48
+                                                            ? 17
+                                                            : 22,
+                                                        color: TinniPalette
+                                                            .brightGold,
+                                                      ),
+                                                    ),
+                                                  )
+                                                else if (mine)
+                                                  Positioned(
+                                                    right: 1,
+                                                    bottom: 1,
+                                                    child: Icon(
+                                                      muted
+                                                          ? Icons
+                                                                .mic_off_rounded
+                                                          : Icons.mic_rounded,
                                                       size: diameter < 48
                                                           ? 11
                                                           : 13,
                                                       color: Colors.white,
                                                     ),
-                                                    if (showGiftImpact)
-                                                      Positioned.fill(
-                                                        child:
-                                                            _buildSeatGiftImpactEffect(
-                                                              diameter,
-                                                            ),
-                                                      ),
-                                                  ],
-                                                ),
-                                              ),
-                                            )
-                                          : Icon(
-                                              lockedSeats.contains(seat)
-                                                  ? Icons.lock_rounded
-                                                  : mine
-                                                  ? (muted
-                                                        ? Icons.mic_off_rounded
-                                                        : Icons.mic_rounded)
-                                                  : Icons.add_rounded,
-                                              size: diameter < 48 ? 17 : 22,
-                                              color: lockedSeats.contains(seat)
-                                                  ? TinniPalette.brightGold
-                                                  : TinniPalette.cream,
+                                                  ),
+                                              ],
                                             ),
                                     ),
                                     if (seatReaction != null)
@@ -13921,7 +14136,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                                 rtc?.speakingLevelsListenable ??
                                                 _silentSpeakingLevels,
                                             builder: (context, levels, child) {
-                                              return ValueListenableBuilder<bool>(
+                                              return ValueListenableBuilder<
+                                                bool
+                                              >(
                                                 valueListenable:
                                                     roomMusic.playingListenable,
                                                 builder: (context, musicPlaying, _) {
@@ -13930,36 +14147,39 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                                   final level = musicRings
                                                       ? 0.65
                                                       : (levels[speakingUserId] ??
-                                                          0.0);
+                                                            0.0);
                                                   if (!musicRings &&
-                                                      (isMicBlocked || level <= 0)) {
+                                                      (isMicBlocked ||
+                                                          level <= 0)) {
                                                     return const SizedBox.shrink();
                                                   }
-                                              // Exclusive Mic Emoticon (VIP9+):
-                                              // while speaking, a pulsing gold
-                                              // mic badge rides the speaking
-                                              // rings; VIP16+ also gets the
-                                              // gold rings (Exclusive Mic Effect).
-                                              return Stack(
-                                                children: <Widget>[
-                                                  _LiveMicWaves(
-                                                    level: level,
-                                                    compact: compactSeats,
-                                                    diameter: diameter,
-                                                    premium: vipLevel >= 16,
-                                                  ),
-                                                  if (vipLevel >= 9)
-                                                    Positioned(
-                                                      right: compactSeats
-                                                          ? 2.0
-                                                          : 4.0,
-                                                      bottom: compactSeats
-                                                          ? 2.0
-                                                          : 4.0,
-                                                      child: _VipMicEmoteBadge(
+                                                  // Exclusive Mic Emoticon (VIP9+):
+                                                  // while speaking, a pulsing gold
+                                                  // mic badge rides the speaking
+                                                  // rings; VIP16+ also gets the
+                                                  // gold rings (Exclusive Mic Effect).
+                                                  return Stack(
+                                                    children: <Widget>[
+                                                      _LiveMicWaves(
+                                                        level: level,
                                                         compact: compactSeats,
+                                                        diameter: diameter,
+                                                        premium: vipLevel >= 16,
                                                       ),
-                                                    ),
+                                                      if (vipLevel >= 9)
+                                                        Positioned(
+                                                          right: compactSeats
+                                                              ? 2.0
+                                                              : 4.0,
+                                                          bottom: compactSeats
+                                                              ? 2.0
+                                                              : 4.0,
+                                                          child:
+                                                              _VipMicEmoteBadge(
+                                                                compact:
+                                                                    compactSeats,
+                                                              ),
+                                                        ),
                                                     ],
                                                   );
                                                 },
@@ -13982,7 +14202,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                               : widget.state.displayName)
                                         : (member?['display_name']
                                                   ?.toString() ??
-                                              'No.${seat + 1}'),
+                                              (seat == 0
+                                                  ? 'Host'
+                                                  : 'No.${seat + 1}')),
                                     vipLevel: vipLevel.clamp(1, 18).toInt(),
                                   )
                                 else
@@ -13993,7 +14215,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                               : widget.state.displayName)
                                         : (member?['display_name']
                                                   ?.toString() ??
-                                              'No.${seat + 1}'),
+                                              (seat == 0
+                                                  ? 'Host'
+                                                  : 'No.${seat + 1}')),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.center,
@@ -14004,19 +14228,41 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                       color: TinniPalette.cream,
                                     ),
                                   ),
-                                // Charm counter: 💓 + count under the seat name.
-                                if (charmCounterEnabled && member != null)
-                                  Text(
-                                    '💓 ${_compactCharm(charmCountsByUserId[seatUserId] ?? 0)}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: compactSeats ? 8 : 10,
-                                      color: const Color(0xFFFF9ECF),
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                                // Heart count pill under the seat name
+                                // (reference screenshot): always shown,
+                                // count comes from the charm counter.
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1,
                                   ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: .35),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.favorite_rounded,
+                                        size: compactSeats ? 8 : 10,
+                                        color: const Color(0xFFFF6FA5),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Text(
+                                        _compactCharm(
+                                          charmCountsByUserId[seatUserId] ?? 0,
+                                        ),
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: compactSeats ? 8 : 10,
+                                          color: Colors.white70,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                                 if (mine &&
                                     widget.state.hasVipPrivilege('mic_chair'))
                                   const Icon(
@@ -14100,7 +14346,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                     children: [
                                       if (_rulesBannerVisible)
                                         Card(
-                                          key: const Key('official-announcement'),
+                                          key: const Key(
+                                            'official-announcement',
+                                          ),
                                           color: const Color(0xFF2A1F12),
                                           child: Padding(
                                             padding: const EdgeInsets.all(10),
@@ -14119,8 +14367,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                                     'rules-banner-close',
                                                   ),
                                                   onTap: () {
-                                                    _rulesBannerTimer
-                                                        ?.cancel();
+                                                    _rulesBannerTimer?.cancel();
                                                     setState(
                                                       () =>
                                                           _rulesBannerVisible =
@@ -18519,6 +18766,225 @@ class _LuckyGamePanelState extends State<_LuckyGamePanel> {
       ),
     );
   }
+}
+
+/// Throne seat art (reference screenshot 2026-12-13): a golden circular
+/// decorative frame with a throne inside — red cushion for the Host seat,
+/// green cushion for every other seat. With [throne] false only the golden
+/// frame ring is drawn, so an occupied seat keeps its DP inside the same
+/// golden frame.
+class _ThroneSeatArt extends StatelessWidget {
+  const _ThroneSeatArt({required this.host, this.throne = true});
+
+  final bool host;
+  final bool throne;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _ThroneSeatPainter(host: host, throne: throne),
+      size: Size.infinite,
+    );
+  }
+}
+
+class _ThroneSeatPainter extends CustomPainter {
+  const _ThroneSeatPainter({required this.host, required this.throne});
+
+  final bool host;
+  final bool throne;
+
+  static const _gold = Color(0xFFD4AF37);
+  static const _goldLight = Color(0xFFF6D97B);
+  static const _goldDark = Color(0xFF8A6D1F);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final d = size.shortestSide;
+    final c = Offset(size.width / 2, size.height / 2);
+    Offset p(double x, double y) =>
+        Offset(c.dx + (x - .5) * d, c.dy + (y - .5) * d);
+
+    if (throne) {
+      // Dark backdrop inside the frame.
+      final bg = Paint()
+        ..shader = RadialGradient(
+          colors: host
+              ? const [Color(0xFF4A0E14), Color(0xFF1D0508)]
+              : const [Color(0xFF0E3B2E), Color(0xFF04150F)],
+        ).createShader(Rect.fromCircle(center: c, radius: d * .48));
+      canvas.drawCircle(c, d * .48, bg);
+      canvas.save();
+      canvas.clipPath(
+        Path()..addOval(Rect.fromCircle(center: c, radius: d * .47)),
+      );
+      _paintThrone(canvas, d, p);
+      canvas.restore();
+    }
+    _paintGoldFrame(canvas, d, c);
+  }
+
+  void _paintThrone(
+    Canvas canvas,
+    double d,
+    Offset Function(double, double) p,
+  ) {
+    final cushion = host ? const Color(0xFFC8102E) : const Color(0xFF0E7A5F);
+    final cushionLight = host
+        ? const Color(0xFFE8455A)
+        : const Color(0xFF2FA37E);
+    final cushionDark = host
+        ? const Color(0xFF7A0A1E)
+        : const Color(0xFF06402F);
+    final gold = Paint()..color = _gold;
+    final goldLight = Paint()..color = _goldLight;
+
+    // Backrest: tall rounded cushion with a golden trim.
+    final back = RRect.fromRectAndCorners(
+      Rect.fromPoints(p(.315, .20), p(.685, .70)),
+      topLeft: Radius.circular(d * .16),
+      topRight: Radius.circular(d * .16),
+      bottomLeft: Radius.circular(d * .04),
+      bottomRight: Radius.circular(d * .04),
+    );
+    canvas.drawRRect(
+      back,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [cushionLight, cushion, cushionDark],
+        ).createShader(Rect.fromPoints(p(.315, .20), p(.685, .70))),
+    );
+    canvas.drawRRect(
+      back,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = d * .035
+        ..color = _gold,
+    );
+    // Tufting: diamond stitch lines + buttons (clipped to the cushion).
+    canvas.save();
+    canvas.clipRRect(back);
+    final stitch = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = d * .008
+      ..color = Colors.black.withValues(alpha: .28);
+    for (var i = -2; i <= 2; i++) {
+      canvas.drawLine(p(.36 + i * .09, .24), p(.50 + i * .09, .66), stitch);
+      canvas.drawLine(p(.64 - i * .09, .24), p(.50 - i * .09, .66), stitch);
+    }
+    final button = Paint()..color = _goldLight;
+    for (final y in [.34, .46, .58]) {
+      for (final x in [.43, .50, .57]) {
+        canvas.drawCircle(p(x, y), d * .012, button);
+      }
+    }
+    canvas.restore();
+    // Crown crest on top of the backrest + side finials.
+    final crown = Path()
+      ..moveTo(p(.42, .20).dx, p(.42, .20).dy)
+      ..lineTo(p(.44, .115).dx, p(.44, .115).dy)
+      ..lineTo(p(.475, .17).dx, p(.475, .17).dy)
+      ..lineTo(p(.50, .095).dx, p(.50, .095).dy)
+      ..lineTo(p(.525, .17).dx, p(.525, .17).dy)
+      ..lineTo(p(.56, .115).dx, p(.56, .115).dy)
+      ..lineTo(p(.58, .20).dx, p(.58, .20).dy)
+      ..close();
+    canvas.drawPath(crown, gold);
+    canvas.drawCircle(p(.44, .105), d * .018, goldLight);
+    canvas.drawCircle(p(.50, .085), d * .022, goldLight);
+    canvas.drawCircle(p(.56, .105), d * .018, goldLight);
+    canvas.drawCircle(p(.315, .22), d * .028, gold);
+    canvas.drawCircle(p(.685, .22), d * .028, gold);
+
+    // Armrests with posts.
+    for (final side in [0, 1]) {
+      final x0 = side == 0 ? .235 : .655;
+      final arm = RRect.fromRectAndRadius(
+        Rect.fromPoints(p(x0, .545), p(x0 + .11, .615)),
+        Radius.circular(d * .035),
+      );
+      canvas.drawRRect(arm, gold);
+      canvas.drawCircle(p(x0 + .055, .545), d * .030, goldLight);
+      canvas.drawRect(
+        Rect.fromPoints(p(x0 + .035, .615), p(x0 + .075, .76)),
+        Paint()..color = _goldDark,
+      );
+    }
+    // Seat cushion.
+    final seat = RRect.fromRectAndRadius(
+      Rect.fromPoints(p(.30, .675), p(.70, .775)),
+      Radius.circular(d * .04),
+    );
+    canvas.drawRRect(
+      seat,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [cushionLight, cushionDark],
+        ).createShader(Rect.fromPoints(p(.30, .675), p(.70, .775))),
+    );
+    canvas.drawRRect(
+      seat,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = d * .025
+        ..color = _gold,
+    );
+    // Golden base + legs.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromPoints(p(.33, .775), p(.67, .83)),
+        Radius.circular(d * .02),
+      ),
+      gold,
+    );
+    canvas.drawRect(Rect.fromPoints(p(.36, .83), p(.40, .895)), gold);
+    canvas.drawRect(Rect.fromPoints(p(.60, .83), p(.64, .895)), gold);
+  }
+
+  void _paintGoldFrame(Canvas canvas, double d, Offset c) {
+    // Outer golden ring, bead dots, inner thin ring.
+    canvas.drawCircle(
+      c,
+      d * .478,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = d * .040
+        ..color = _gold,
+    );
+    canvas.drawCircle(
+      c,
+      d * .478,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = d * .014
+        ..color = _goldLight,
+    );
+    final bead = Paint()..color = _goldLight;
+    for (var i = 0; i < 28; i++) {
+      final a = i * math.pi * 2 / 28;
+      canvas.drawCircle(
+        c + Offset(math.cos(a), math.sin(a)) * d * .478,
+        d * .013,
+        bead,
+      );
+    }
+    canvas.drawCircle(
+      c,
+      d * .445,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = d * .010
+        ..color = _goldDark,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ThroneSeatPainter oldDelegate) =>
+      oldDelegate.host != host || oldDelegate.throne != throne;
 }
 
 class _LiveMicWaves extends StatefulWidget {
