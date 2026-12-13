@@ -850,11 +850,25 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           final hasStoreBubble =
                               (bubbleId != null && bubbleId.isNotEmpty) ||
                               bubbleAssetKey.isNotEmpty;
+                          final senderVipLevel = mine
+                              ? widget.state.vipLevel
+                              : int.tryParse(
+                                      item['sender_vip_level']?.toString() ??
+                                          '',
+                                    ) ??
+                                    0;
                           final effectiveBubbleId = bubbleId?.isNotEmpty == true
                               ? bubbleId!
-                              : 'bubble-dream';
-                          final hasVipBubble =
-                              mine && widget.state.hasVipPrivilege('chat_bubble');
+                              : (bubbleStyleForVipTier(
+                                      vipBubbleTierForCatalogueTier(
+                                        senderVipLevel,
+                                      ),
+                                    ) ??
+                                    'bubble-dragon');
+                          final hasVipBubble = senderVipLevel >= 2 &&
+                              (mine
+                                  ? widget.state.hasVipPrivilege('chat_bubble')
+                                  : true);
                           final messageContent = Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
@@ -877,7 +891,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                   ),
                                 ),
                               if (item['text']?.toString().isNotEmpty == true)
-                                hasStoreBubble
+                                hasStoreBubble || hasVipBubble
                                     ? BubbleChatText(text: item['text'].toString())
                                     : Text(
                                         item['text'].toString(),
@@ -888,7 +902,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                       ),
                             ],
                           );
-                          final messageBubble = hasStoreBubble
+                          final messageBubble = hasStoreBubble || hasVipBubble
                               ? bubbleAssetKey.isNotEmpty
                                   // Custom uploaded bubble art supplies its own
                                   // outline: show it as before.

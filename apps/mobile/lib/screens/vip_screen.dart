@@ -1225,7 +1225,7 @@ class VipRulesScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           const Text(
-            'VIP1–VIP17 use a 30-day active period. VIP18 uses 45 days. Every VIP level-up resets EXP to 0; extra EXP does not carry into the next level. At expiry, the maintenance EXP for the active level is deducted when available; otherwise the account drops one VIP level and the maintainable EXP balance is cleared.',
+            'VIP1–VIP15 use a 30-day active period. VIP16–VIP18 use 60 days. On the expiry date you either level up by buying more coins or drop by 1 level.',
             style: TextStyle(color: Colors.white70, height: 1.45),
           ),
           const SizedBox(height: 14),
