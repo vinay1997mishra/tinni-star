@@ -86,6 +86,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   static const List<int> _rocketStageTargets = rocketStageTargets;
   int? mySeat;
   bool muted = true;
+  // Local unmute grace guard: a stale members poll can still carry
+  // mic_muted=1 from before the unmute landed on the server. For
+  // 10s after a local unmute that stale row must not auto-mute
+  // the mic again (2026-12-13 auto-mute fix).
+  DateTime? _lastLocalUnmuteAt;
   String voiceStatus = 'Connecting…';
   RtcAdapter? rtc;
   VoidCallback? _rtcMediaListener;
@@ -645,7 +650,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         ownRow.isNotEmpty &&
         (ownRow.first['mic_muted'] == 1 ||
             ownRow.first['mic_muted']?.toString() == '1');
-    if (ownMuted && (mySeat != null || wasOnSeat) && !muted) {
+    final inUnmuteGrace =
+        _lastLocalUnmuteAt != null &&
+        DateTime.now().difference(_lastLocalUnmuteAt!) <
+            const Duration(seconds: 10);
+    if (ownMuted &&
+        (mySeat != null || wasOnSeat) &&
+        !muted &&
+        !inUnmuteGrace) {
       try {
         await rtc?.setMicPublished(false);
       } catch (_) {
@@ -3605,11 +3617,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       await adapter.setCameraPublished(enable);
       if (!mounted) return;
       setState(() => cameraPublished = enable);
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Camera unavailable: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Camera could not be turned on. Try again.'),
+        ),
+      );
     }
   }
 
@@ -6320,13 +6334,18 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         return;
       }
       await rtc?.setMicPublished(enable);
+      if (enable) _lastLocalUnmuteAt = DateTime.now();
       if (!mounted) return;
       setState(() => muted = !enable);
-    } catch (error) {
+    } catch (_) {
+      // Generic short message only — never the raw engine/server
+      // error text (2026-12-13 auto-mute fix).
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Microphone unavailable: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Mic could not be turned on. Try again.'),
+        ),
+      );
     }
   }
 
