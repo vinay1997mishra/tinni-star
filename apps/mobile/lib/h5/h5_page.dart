@@ -164,7 +164,7 @@ class H5Urls {
 
   static String urlFor(H5Page page) {
     final DateTime _now = DateTime.now();
-    final String t = '${_now.year}${_now.month}${_now.day}';
+    final String t = '${_now.year}${_now.month}${_now.day}${_now.hour}';
     // Direct-GCS pages (2026-12-10 room events, 2026-12-11 GCloud
     // games): the files live only in the shared public bucket, NOT
     // in this app's private R2 — load them direct from GCS, never
