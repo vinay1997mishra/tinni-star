@@ -14,7 +14,7 @@ import 'realtime.dart';
 /// (2026-12-08: the previous provider was removed completely).
 ///
 /// It talks to the self-hosted LiveKit server only — no LiveKit Cloud.
-/// Tokens come from the Tinni Worker (`POST /livekit/token`); the API
+/// Tokens come from the backend (`POST /api/livekit/token`); the API
 /// key/secret never reach the app.
 ///
 /// Known v1 limit (documented, not hidden): the LiveKit Flutter SDK
@@ -251,7 +251,7 @@ class LiveKitRtcAdapter implements RtcAdapter {
     final request = await openBackendRequest(
       _httpClient,
       'POST',
-      apiBase.replace(path: '/livekit/token'),
+      apiBase.replace(path: '/api/livekit/token'),
     );
     request.headers.contentType = ContentType.json;
     request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_authToken');

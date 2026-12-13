@@ -394,7 +394,7 @@ class BackendApi {
     return value?['ok'] == true;
   }
 
-  Future<Map<String, dynamic>?> health() => _json('GET', '/health');
+  Future<Map<String, dynamic>?> health() => _json('GET', '/healthz/');
 
   /// Mints a signed H5 page URL (random one-time path, 30s expiry, tied
   /// to the logged-in user). The app calls this right before loading an
@@ -1544,7 +1544,7 @@ class BackendApi {
   Future<Map<String, dynamic>?> claimWeeklySignIn({required String userId}) =>
       _json(
         'POST',
-        '/api/rewards/weekly-signin',
+        '/api/rewards/weekly-signin/claim',
         body: <String, dynamic>{'user_id': userId},
         returnErrorBody: true,
       );
@@ -1860,6 +1860,7 @@ class BackendApi {
       if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,
       'sender_user_id': senderUserId,
       'receiver_user_id': receiverUserId,
+      'receiver_id': receiverUserId,
       'gift_id': giftId,
       'coin_cost': coinCost,
       'count': count,

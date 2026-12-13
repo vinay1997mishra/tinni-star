@@ -15,7 +15,7 @@ void main() {
     expect(pubspec, isNot(contains('agora_rtc_engine')));
 
     final adapter = File('lib/infra/livekit_rtc.dart').readAsStringSync();
-    expect(adapter, contains("'/livekit/token'"));
+    expect(adapter, contains("'/api/livekit/token'"));
     expect(adapter, contains('server_url'));
     expect(adapter, contains('setMicrophoneEnabled('));
     expect(adapter, contains('publishData('));
