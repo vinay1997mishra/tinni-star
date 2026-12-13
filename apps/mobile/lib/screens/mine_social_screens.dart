@@ -735,6 +735,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                                 : {
                                     'Authorization':
                                         'Bearer ${BackendApi.sessionToken!}',
+                                    'x-app-id': BackendApi.appId,
                                   },
                             width: 56,
                             height: 56,

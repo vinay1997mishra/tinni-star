@@ -866,7 +866,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                     widget.state.backend.fileUrl(item['image_key'].toString()),
                                     headers: widget.state.sessionToken == null
                                         ? const <String, String>{}
-                                        : <String, String>{'Authorization': 'Bearer ${widget.state.sessionToken}'},
+                                        : <String, String>{'Authorization': 'Bearer ${widget.state.sessionToken}', 'x-app-id': BackendApi.appId},
                                     width: 204,
                                     fit: BoxFit.cover,
                                     errorBuilder: (_, __, ___) => const SizedBox(
