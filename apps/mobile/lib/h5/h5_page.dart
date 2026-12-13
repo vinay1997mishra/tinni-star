@@ -25,6 +25,7 @@ enum H5Page {
   ludo,
   girlsParty,
   greedyGirl,
+  aviator,
   rocketFly,
   partyBanners,
   roomEventsBanners,
@@ -84,7 +85,8 @@ class H5Urls {
       H5Page.ludo ||
       H5Page.ludoLobby ||
       H5Page.unoLobby ||
-      H5Page.uno => true,
+      H5Page.uno ||
+      H5Page.aviator => true,
       _ => false,
     };
   }
@@ -136,6 +138,7 @@ class H5Urls {
       H5Page.ludo => 'ludo.html',
       H5Page.girlsParty => 'girls-party.html',
       H5Page.greedyGirl => 'greedy-girl.html',
+      H5Page.aviator => 'aviator.html',
       H5Page.rocketFly => 'rocket-fly.html',
       H5Page.partyBanners => 'party-banners.html',
       H5Page.roomEventsBanners => 'room-events-banners.html',
@@ -177,6 +180,7 @@ class H5Urls {
       H5Page.ludo => '/ludo.html',
       H5Page.girlsParty => '/girls-party.html',
       H5Page.greedyGirl => '/greedy-girl.html',
+      H5Page.aviator => '/aviator.html',
       H5Page.rocketFly => '/rocket-fly.html',
       H5Page.partyBanners => '/party-banners.html',
       H5Page.cp => '/cp.html',
@@ -221,6 +225,7 @@ class H5Urls {
       H5Page.ludo => 'Ludo',
       H5Page.girlsParty => 'Girls Party',
       H5Page.greedyGirl => 'Greedy Girl',
+      H5Page.aviator => 'Aviator',
       H5Page.rocketFly => 'Rocket',
       H5Page.partyBanners => 'Party',
       H5Page.roomEventsBanners => 'Events',
@@ -459,7 +464,8 @@ class H5WebViewState extends State<H5WebView> {
       );
     }
     if ((widget.page == H5Page.girlsParty ||
-            widget.page == H5Page.greedyGirl) &&
+            widget.page == H5Page.greedyGirl ||
+            widget.page == H5Page.aviator) &&
         widget.state != null) {
       final platformController = controller.platform;
       if (platformController is AndroidWebViewController) {
@@ -648,6 +654,25 @@ class H5WebViewState extends State<H5WebView> {
               'token': token.trim(),
             'api': BackendApi.origin,
           },
+        ),
+      );
+      final controller = _controller;
+      if (controller == null || !mounted) return;
+      controller.loadRequest(url);
+      return;
+    }
+    // Aviator (2026-12-13): direct GCS load (shared bucket), bridge
+    // driven like Greedy Girl — ?app= forced, token URL me nahi,
+    // saara data window.a bridge se aata hai.
+    if (widget.page == H5Page.aviator) {
+      final Uri baseUri = Uri.parse(H5Urls.urlFor(widget.page));
+      final Uri url = baseUri.replace(
+        queryParameters: H5Urls.forcedQuery(
+          extra: <String, String>{
+            ...baseUri.queryParameters,
+            ...?widget.queryParams,
+          },
+          forced: <String, String>{'app': BackendApi.appId},
         ),
       );
       final controller = _controller;
@@ -951,7 +976,8 @@ class H5WebViewState extends State<H5WebView> {
     }
     final bool girls = widget.page == H5Page.girlsParty;
     final bool greedy = widget.page == H5Page.greedyGirl;
-    if (!girls && !greedy) return;
+    final bool aviator = widget.page == H5Page.aviator;
+    if (!girls && !greedy && !aviator) return;
     try {
       Map<String, dynamic>? result;
       switch (action) {
@@ -960,21 +986,94 @@ class H5WebViewState extends State<H5WebView> {
           result = <String, dynamic>{'ok': true, 'coins': state.coins};
           break;
         case 'round':
-          result = girls
+          result = aviator
+              ? await state.backend.aviatorRound()
+              : girls
               ? await state.backend.fruitPartyRound()
               : await state.backend.greedyGirlRound();
           break;
         case 'my_bets':
-          result = girls
+          result = aviator
+              ? await state.backend.aviatorMyBets()
+              : girls
               ? await state.backend.fruitPartyMyBets()
               : await state.backend.greedyGirlMyBets();
           break;
         case 'history':
-          result = girls
+          result = aviator
+              ? await state.backend.aviatorHistory()
+              : girls
               ? await state.backend.fruitPartyHistory()
               : await state.backend.greedyGirlHistory();
           break;
+        case 'cashout':
+          if (!aviator) {
+            result = <String, dynamic>{
+              'ok': false,
+              'error': 'unsupported_action',
+            };
+            break;
+          }
+          final String cashoutRequestId = (msg['request_id'] ?? '')
+              .toString();
+          if (cashoutRequestId.isEmpty || cashoutRequestId.length > 80) {
+            result = <String, dynamic>{'ok': false, 'error': 'invalid_bet'};
+            break;
+          }
+          result = await state.backend.aviatorCashout(
+            requestId: cashoutRequestId,
+          );
+          if (result?['ok'] == true) {
+            final serverCoins = int.tryParse(
+              (result?['coins'] ?? result?['balance'] ?? '').toString(),
+            );
+            if (serverCoins != null) {
+              state.setCoinBalance(serverCoins);
+            }
+            unawaited(state.refreshWallet(notify: false));
+            if (serverCoins != null) {
+              result = <String, dynamic>{...result!, 'coins': state.coins};
+            }
+          }
+          break;
         case 'bet':
+          if (aviator) {
+            final int? aviatorAmount = int.tryParse(
+              (msg['amount'] ?? '').toString(),
+            );
+            final String aviatorRequestId = (msg['request_id'] ?? '')
+                .toString();
+            final Object? rawAutoCashout = msg['auto_cashout'];
+            final num? autoCashout = rawAutoCashout is num
+                ? rawAutoCashout
+                : num.tryParse((rawAutoCashout ?? '').toString());
+            if (aviatorAmount == null ||
+                aviatorAmount <= 0 ||
+                aviatorRequestId.isEmpty ||
+                aviatorRequestId.length > 80 ||
+                (rawAutoCashout != null && autoCashout == null)) {
+              result = <String, dynamic>{'ok': false, 'error': 'invalid_bet'};
+              break;
+            }
+            result = await state.backend.aviatorBet(
+              amount: aviatorAmount,
+              requestId: aviatorRequestId,
+              autoCashout: autoCashout,
+            );
+            if (result?['ok'] == true) {
+              final serverCoins = int.tryParse(
+                (result?['coins'] ?? result?['balance'] ?? '').toString(),
+              );
+              if (serverCoins != null) {
+                state.setCoinBalance(serverCoins);
+              } else {
+                state.setCoinBalance(state.coins - aviatorAmount);
+              }
+              unawaited(state.refreshWallet(notify: false));
+              result = <String, dynamic>{...result!, 'coins': state.coins};
+            }
+            break;
+          }
           final String key = (msg['key'] ?? '').toString();
           final int? amount = int.tryParse((msg['amount'] ?? '').toString());
           final String requestId = (msg['request_id'] ?? '').toString();
