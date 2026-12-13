@@ -129,9 +129,11 @@ bool isDirectR2AssetKey(String key) {
 }
 
 /// Turns a worker asset key into a URL the app can load:
-/// - full http(s) URL -> used as-is (already a direct R2 URL);
-/// - frames//entry-effects//vip-tags//vehicles//vap/ key -> direct R2 URL;
-/// - anything else -> fileUrl(key) (Worker /api/files, e.g. user avatars).
+/// - full http(s) URL -> purana Cloudflare asset URL ho to GCloud
+///   asset base par rewrite (2026-12-13), baaki jaise ka taisa;
+/// - frames//entry-effects//vip-tags//vehicles//vap/ key -> direct
+///   GCloud asset URL;
+/// - anything else -> fileUrl(key) (tinni-api /api/files, e.g. avatars).
 /// [fileUrl] is backend.fileUrl — passed in so this file stays pure Dart.
 String resolveVipVisualAssetUrl(
   String key,
@@ -140,7 +142,7 @@ String resolveVipVisualAssetUrl(
   final String trimmed = key.trim();
   if (trimmed.isEmpty) return '';
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-    return trimmed;
+    return rewriteLegacyAssetUrl(trimmed);
   }
   if (isDirectR2AssetKey(trimmed)) {
     return '$kVipVisualR2PublicBaseUrl/$trimmed';
@@ -921,7 +923,7 @@ String giftRibbonUrlFromEvent(Map<String, dynamic> event) {
   final Object? ribbon = event['gift_ribbon'];
   if (ribbon is Map) {
     final String url = ribbon['url']?.toString().trim() ?? '';
-    if (url.isNotEmpty) return url;
+    if (url.isNotEmpty) return rewriteLegacyAssetUrl(url);
     final String key = ribbon['asset_key']?.toString().trim() ?? '';
     if (key.isNotEmpty) {
       return resolveVipVisualAssetUrl(key, (_) => '');
