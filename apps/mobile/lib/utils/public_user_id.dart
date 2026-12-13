@@ -6,9 +6,11 @@
 String formatPublicUserId(dynamic value, {String fallback = '—'}) {
   final raw = value?.toString().trim() ?? '';
   if (raw == 'Hidden') return raw;
-  // Any owner-set ID, 1–9 digits, shows as it is.
+  // Any owner-set ID, 1–9 digits, shows as it is. A padded value
+  // ("09100001") shows as the internal ID ("9100001") — never with
+  // a leading zero.
   if (RegExp(r'^\d{1,9}$').hasMatch(raw) && (int.tryParse(raw) ?? 0) >= 1) {
-    return raw;
+    return raw.replaceFirst(RegExp(r'^0+(?=\d)'), '');
   }
   return fallback;
 }
