@@ -1705,6 +1705,20 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
     if (row == null) return null;
     final roomId = row['room_id']?.toString().trim() ?? '';
     if (roomId.isEmpty) return null;
+    // Presence TTL guard (2026-12-13): never show the "Room" chip for a
+    // stale presence row. The server already filters by fresh last_seen
+    // and sends presence_last_seen + server_now; if both are present and
+    // the presence is older than 90s, hide the chip even if a stale
+    // current_room slipped through. Missing fields (old server) keep the
+    // previous behaviour.
+    final presenceLastSeen =
+        int.tryParse(row['presence_last_seen']?.toString() ?? '');
+    final serverNow = int.tryParse(row['server_now']?.toString() ?? '');
+    if (presenceLastSeen != null &&
+        serverNow != null &&
+        serverNow - presenceLastSeen > 90000) {
+      return null;
+    }
 
     RoomSummary? cached;
     for (final item in widget.state.rooms) {
