@@ -561,6 +561,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         .map((member) => member['user_id']?.toString() ?? '')
         .where((id) => id.isNotEmpty)
         .toSet();
+    // First load: my own entry effect plays once (the entering user
+    // sees their VIP banner/vehicle too); other members already in
+    // the room do not replay. Later loads: only new arrivals.
     final arrivals = memberListInitialized
         ? rows
               .where(
@@ -569,7 +572,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 ),
               )
               .toList()
-        : const <Map<String, dynamic>>[];
+        : rows
+              .where(
+                (member) =>
+                    member['user_id']?.toString() == widget.state.userId,
+              )
+              .toList();
     knownRoomMembers.removeWhere((id) => !presentIds.contains(id));
     knownRoomMembers.addAll(presentIds);
     memberListInitialized = true;
@@ -800,13 +808,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           _showChatClearedNote();
         }
       case 'member_joined':
-        // The VIP entry effect plays for everyone the instant the
-        // member joins — no waiting for the next 6s poll.
-        final member = <String, dynamic>{
-          'user_id': event['user_id']?.toString() ?? '',
-          'display_name': event['display_name']?.toString() ?? '',
-        };
-        _showArrivalEffect(member);
+        // The live event carries no VIP level/avatar/equipped items,
+        // so showing an effect from it played an empty overlay and
+        // hid the real one. Reload members at once instead: arrival
+        // detection in _applyRoomMembers plays the full VIP entry
+        // effect from the enriched member row, no 6s poll wait.
         unawaited(_loadRoomMembers());
       case 'member_left':
         unawaited(_loadRoomMembers());
@@ -14925,9 +14931,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                               '',
                         ) ??
                         0) >=
-                    5)
+                    4)
               Positioned(
-                // Animal entry banner (VIP5-18): full-width top banner with
+                // Animal entry banner (VIP4-18, entrance privilege
+                // starts at VIP4): full-width top banner with
                 // the arriving user's DP in its transparent circle. Sizes
                 // itself to the room width (aspect ratio per level).
                 left: 0,

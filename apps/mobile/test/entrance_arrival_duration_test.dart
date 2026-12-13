@@ -33,4 +33,14 @@ void main() {
     expect(playback, contains('prefetchDirectVideoUrl'));
     expect(playback, contains('fit: BoxFit.cover'));
   });
+
+  test('entry effect plays from enriched member row, incl. own entry and VIP4', () {
+    final room = File('lib/screens/room_screen.dart').readAsStringSync();
+    // Live join must not show an empty overlay from the bare event.
+    expect(room, isNot(contains("_showArrivalEffect(member);\n        unawaited(_loadRoomMembers());")));
+    // First members load plays my own entry effect once.
+    expect(room, contains("member['user_id']?.toString() == widget.state.userId"));
+    // Entrance privilege starts at VIP4, so the banner gate is 4.
+    expect(room, contains('Animal entry banner (VIP4-18'));
+  });
 }
