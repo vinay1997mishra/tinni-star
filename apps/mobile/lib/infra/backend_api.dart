@@ -19,7 +19,7 @@ class BackendApi {
   static final RegExp _moneyPath = RegExp(
     r'(gifts/send|/bet|purchase|claim|red-envelope|lucky-pouch|'
     r'weekly-signin|daily-reward|withdraw|exchange|convert|transfer|'
-    r'family/wallet/send|play/verify|lucky-game/[^/]+/join)',
+    r'family/wallet/send|play/verify|lucky-game/[^/]+/join|cashout)',
   );
 
   static bool isMoneyPath(String path) => _moneyPath.hasMatch(path);
@@ -2133,6 +2133,43 @@ class BackendApi {
       'request_id': requestId,
       'compact_response': true,
     },
+  );
+
+  /// Aviator (2026-12-13): crash game, bet coins se (starting 5,000,
+  /// amounts server config se round response me aate hain). H5 page
+  /// bridge se ye calls karta hai; cashout bhi request_id se hota hai
+  /// taaki retry par double payout na ho.
+  Future<Map<String, dynamic>?> aviatorRound() =>
+      _json('GET', '/api/games/aviator/round', returnErrorBody: true);
+
+  Future<Map<String, dynamic>?> aviatorMyBets() =>
+      _json('GET', '/api/games/aviator/my-bets', returnErrorBody: true);
+
+  Future<Map<String, dynamic>?> aviatorHistory() =>
+      _json('GET', '/api/games/aviator/history', returnErrorBody: true);
+
+  Future<Map<String, dynamic>?> aviatorBet({
+    required int amount,
+    required String requestId,
+    num? autoCashout,
+  }) => _json(
+    'POST',
+    '/api/games/aviator/bet',
+    returnErrorBody: true,
+    body: <String, dynamic>{
+      'amount': amount,
+      'request_id': requestId,
+      'auto_cashout': autoCashout,
+    },
+  );
+
+  Future<Map<String, dynamic>?> aviatorCashout({
+    required String requestId,
+  }) => _json(
+    'POST',
+    '/api/games/aviator/cashout',
+    returnErrorBody: true,
+    body: <String, dynamic>{'request_id': requestId},
   );
 
   Future<List<Map<String, dynamic>>> roomMembers({
