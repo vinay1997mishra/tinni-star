@@ -22,6 +22,11 @@ void main() {
     expect(formatPublicUserId('123456789'), '123456789');
   });
 
+  test('padded IDs show as the internal ID, no leading zero', () {
+    expect(formatPublicUserId('09100001'), '9100001');
+    expect(formatPublicUserId('0007'), '7');
+  });
+
   test('zero and over-long IDs still fall back', () {
     expect(formatPublicUserId('0'), '—');
     expect(formatPublicUserId('000'), '—');
