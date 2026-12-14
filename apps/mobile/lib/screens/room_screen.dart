@@ -614,7 +614,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final nextMembers = rows
         .map((row) => Map<String, dynamic>.from(row))
         .toList(growable: false);
-    final membersChanged = nextMembers.toString() != roomMembers.toString();
+    // Sasta signature (2026-12-14 speed): poori list toString har poll
+    // par heavy tha; sirf dikhne wale fields compare karo.
+    String sig(List<Map<String, dynamic>> list) => list
+        .map(
+          (r) =>
+              '${r['user_id']}:${r['seat_index']}:${r['mic_muted']}:'
+              '${r['avatar_key']}:${r['display_name']}:'
+              '${r['active_vip_level']}:${r['active_frame_id']}',
+        )
+        .join('|');
+    final membersChanged = sig(nextMembers) != sig(roomMembers);
     if (membersChanged) {
       setState(() {
         roomMembers = nextMembers;
@@ -3450,12 +3460,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       // Membership row exists now: open the room loaders (they were
       // gated on this flag) and fire the first load of each area.
       _roomJoined = true;
+      unawaited(_prefetchGiftCatalog());
       unawaited(_loadRoomMembers());
       unawaited(_loadRoomControls());
       unawaited(_loadRoomGiftRanking());
       unawaited(_loadRoomMessages());
       unawaited(_loadRoomGiftEvents());
-      await _loadRoomSettings();
+      unawaited(_loadRoomSettings());
       unawaited(widget.state.refreshIdLevel(notify: false));
     }
 
@@ -3494,6 +3505,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       rtc = candidate;
       if (candidate is LiveKitRtcAdapter) {
         _bindRtcEvents(candidate);
+      }
+      // Seat par pehle se baithe + mic on ho to voice turant publish
+      // (2026-12-14) — alag mic tap ka wait nahi.
+      if (mySeat != null && !muted) {
+        unawaited(_publishMicInstant());
       }
       if (!mounted) return;
       setState(() {
@@ -4221,6 +4237,18 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  List<Map<String, dynamic>> _giftCatalogCache = <Map<String, dynamic>>[];
+
+  Future<void> _prefetchGiftCatalog() async {
+    if (!widget.state.backendConnected) return;
+    try {
+      final catalog = await widget.state.backend.giftCatalog(
+        userId: widget.state.userId,
+      );
+      if (catalog.isNotEmpty) _giftCatalogCache = catalog;
+    } catch (_) {}
+  }
+
   Future<void> _sendGiftToSeatUserImpl(String receiverId) async {
     // Separate calls (no combined gifts API any more): refreshWallet
     // for the authoritative server balance + giftCatalog for the
@@ -4230,15 +4258,22 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // recipient list is the already-polled room members, and the wallet
     // refresh runs in the background instead of blocking the sheet on
     // three sequential network calls.
-    List<Map<String, dynamic>> catalog = <Map<String, dynamic>>[];
+    // Cache se turant (2026-12-14): gift box network ka wait nahi
+    // karta; fresh catalog peeche cache update kar deta hai.
+    List<Map<String, dynamic>> catalog = _giftCatalogCache;
     if (widget.state.backendConnected) {
       unawaited(widget.state.refreshWallet(notify: false));
-      try {
-        catalog = await widget.state.backend.giftCatalog(
-          userId: widget.state.userId,
-        );
-      } catch (_) {
-        catalog = <Map<String, dynamic>>[];
+      if (catalog.isEmpty) {
+        try {
+          catalog = await widget.state.backend.giftCatalog(
+            userId: widget.state.userId,
+          );
+          if (catalog.isNotEmpty) _giftCatalogCache = catalog;
+        } catch (_) {
+          catalog = <Map<String, dynamic>>[];
+        }
+      } else {
+        unawaited(_prefetchGiftCatalog());
       }
       // Prefetch tile art into the permanent disk cache in the
       // background so every tile shows instantly next time.
@@ -6235,37 +6270,128 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Instant mic publish (2026-12-14): seat baithte hi voice turant.
+  /// Permission + publish local hai; server confirm peeche chalta hai.
+  Future<void> _publishMicInstant() async {
+    final granted = await _ensureRoomVoicePermission(request: true);
+    if (!granted) {
+      if (mounted && mySeat != null) {
+        setState(() => muted = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Allow microphone access to speak on a seat'),
+          ),
+        );
+      }
+      return;
+    }
+    // Voice abhi connect ho raha ho to thoda wait karke publish karo —
+    // seat par baitha user bina mic tap kiye bol payega.
+    for (var attempt = 0; attempt < 20; attempt++) {
+      if (!mounted || mySeat == null || muted) return;
+      final adapter = rtc;
+      if (adapter != null) {
+        try {
+          await adapter.setMicPublished(true);
+        } catch (_) {}
+        return;
+      }
+      await Future.delayed(const Duration(milliseconds: 250));
+    }
+  }
+
   Future<bool> _takeSeatDirect(int seat) async {
-    if (widget.state.backendConnected) {
-      final result = await widget.state.backend.setSeatResult(
+    final previousSeat = mySeat;
+    // Optimistic turant (2026-12-14): tap ke millisecond me seat par
+    // DP + naam, mic on. Server peeche confirm karta hai; fail ho to
+    // purani seat par wapas. Pehle server ka wait 20 sec tak lagta tha.
+    if (mounted) {
+      setState(() {
+        mySeat = seat;
+        muted = false;
+        membersBySeat.removeWhere(
+          (_, row) => row['user_id']?.toString() == widget.state.userId,
+        );
+        membersBySeat[seat] = <String, dynamic>{
+          'user_id': widget.state.userId,
+          'display_name': widget.state.displayName,
+          'avatar_key': widget.state.avatarKey,
+          'seat_index': seat,
+          'mic_muted': 0,
+        };
+      });
+    }
+    // Unmute grace: members poll ka purana mic_muted=1 turant mic
+    // band na kare (2026-12-14 voice turant fix).
+    _lastLocalUnmuteAt = DateTime.now();
+    unawaited(_publishMicInstant());
+    if (!widget.state.backendConnected) return true;
+    // Seat move: server pehle leave maangta hai — UI optimistic nayi
+    // seat par rehti hai, leave+take peeche sequence me hota hai.
+    if (previousSeat != null && previousSeat != seat) {
+      await widget.state.backend.setSeat(
         roomId: widget.room.id,
         userId: widget.state.userId,
-        seatIndex: seat,
+        seatIndex: null,
         micMuted: true,
       );
-      if (result?['ok'] != true) {
-        if (mounted) {
-          final error = result?['error']?.toString() ?? '';
-          // The server throws plain sentences ("Seat is locked",
-          // "Room not found", ...), never the short codes, so map the
-          // real error to the message instead of the generic fallback.
-          if (error == 'Room not found') {
-            // The room is gone on the server: drop the stale cached
-            // owned room so it cannot resurrect as a ghost room.
-            unawaited(widget.state.clearOwnedRoomCache());
-          }
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(seatTakeErrorMessage(error, seat))),
-          );
-        }
-        return false;
-      }
     }
-    if (!mounted) return true;
-    setState(() {
-      mySeat = seat;
-      muted = true;
-    });
+    final result = await widget.state.backend.setSeatResult(
+      roomId: widget.room.id,
+      userId: widget.state.userId,
+      seatIndex: seat,
+      micMuted: false,
+    );
+    if (result?['ok'] != true) {
+      if (mounted) {
+        setState(() {
+          membersBySeat.removeWhere(
+            (_, row) => row['user_id']?.toString() == widget.state.userId,
+          );
+          mySeat = previousSeat;
+          muted = previousSeat == null;
+          if (previousSeat != null) {
+            membersBySeat[previousSeat] = <String, dynamic>{
+              'user_id': widget.state.userId,
+              'display_name': widget.state.displayName,
+              'avatar_key': widget.state.avatarKey,
+              'seat_index': previousSeat,
+              'mic_muted': 1,
+            };
+          }
+        });
+        try {
+          await rtc?.setMicPublished(false);
+        } catch (_) {}
+        final error = result?['error']?.toString() ?? '';
+        if (error == 'Room not found') {
+          unawaited(widget.state.clearOwnedRoomCache());
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(seatTakeErrorMessage(error, seat))),
+        );
+      }
+      return false;
+    }
+    // Server seat-take par mic_muted=1 bhejta hai (purana muted-seat
+    // design). Moderator mute na ho to turant unmute confirm bhejo,
+    // mic on rahega — voice seat baithte hi (2026-12-14).
+    if (result?['mic_muted'] == true && !roomMutedSeats.contains(seat)) {
+      _lastLocalUnmuteAt = DateTime.now();
+      unawaited(
+        widget.state.backend.setSeatResult(
+          roomId: widget.room.id,
+          userId: widget.state.userId,
+          seatIndex: seat,
+          micMuted: false,
+        ),
+      );
+    } else if (result?['mic_muted'] == true && mounted) {
+      try {
+        await rtc?.setMicPublished(false);
+      } catch (_) {}
+      if (mounted) setState(() => muted = true);
+    }
     unawaited(_loadRoomMembers());
     unawaited(_loadRoomControls());
     return true;
@@ -6285,13 +6411,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       ).showSnackBar(SnackBar(content: Text('Seat ${seat + 1} is occupied')));
       return;
     }
-    // Moving seats: leave the current seat first, then take the new
-    // one — same as the owner/admin Take Seat tile. Tapping another
-    // seat used to just refuse and go nowhere.
-    if (mySeat != null && mySeat != seat) {
-      final left = await _leaveMySeat();
-      if (!left) return;
-    }
+    // Moving seats (2026-12-14): leave-then-take ke do server wait
+    // khatam — direct optimistic move, server peeche seat badal deta hai.
 
     if (roomMicMode == 'apply' &&
         !isRoomAdmin &&
@@ -6325,22 +6446,68 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       return;
     }
 
-    if (isRoomAdmin && occupied == null) {
-      await _showSeatControls(seat);
-      return;
-    }
-
     if (occupied != null) {
       await _showSeatMemberProfile(occupied, seat);
       return;
     }
 
+    // Seat touch options turant (2026-12-14): khali seat tap par
+    // options sheet local se millisecond me khulegi — owner/admin ko
+    // poore controls, baaki ko Take Seat option. Take Seat optimistic.
     if (isRoomAdmin) {
       await _showSeatControls(seat);
       return;
     }
+    await _showEmptySeatOptions(seat);
+  }
 
-    await _handleUserSeatTap(seat);
+  /// Khali seat touch options (2026-12-14): sheet local data se turant
+  /// khulti hai, server ka wait nahi. Take Seat optimistic hai.
+  Future<void> _showEmptySeatOptions(int seat) async {
+    final locked = lockedSeats.contains(seat);
+    await NavGuard.showSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      showDragHandle: true,
+      builder: (sheetContext) => Container(
+        decoration: BoxDecoration(
+          color: const Color(0x66000000),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          border: Border.all(color: TinniPalette.gold.withValues(alpha: .35)),
+        ),
+        child: ListTileTheme(
+          textColor: Colors.white,
+          iconColor: TinniPalette.brightGold,
+          child: SafeArea(
+          key: const Key('empty-seat-options-panel'),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
+            children: [
+              ListTile(
+                leading: const TinniGlowIcon(icon: Icons.event_seat_rounded),
+                title: Text('Seat ${seat + 1}'),
+                subtitle: Text(locked ? 'Empty \u2022 Locked' : 'Empty'),
+              ),
+              ListTile(
+                key: const Key('seat-option-take'),
+                leading: const Icon(
+                  Icons.event_seat_rounded,
+                  color: TinniPalette.gold,
+                ),
+                title: const Text('Take Seat'),
+                subtitle: const Text('Seat par turant baitho, mic on.'),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  await _handleUserSeatTap(seat);
+                },
+              ),
+            ],
+          ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _toggleMic() async {
@@ -6358,53 +6525,42 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         return;
       }
     }
+    // Optimistic turant (2026-12-14): mic icon + voice pehle, server
+    // confirm peeche. Moderator mute server bole to wapas band.
+    if (mounted) setState(() => muted = !enable);
+    if (enable) _lastLocalUnmuteAt = DateTime.now();
     try {
-      // Ask the server first: a moderator mute overrides a local unmute
-      // request, and the server answers with the effective mic state.
-      // (Audit fix, Vinay 2026-11-20 — tapping unmute inside the 20s
-      // controls refresh used to re-open the voice even on a muted seat.)
-      Map<String, dynamic>? seatResult;
-      if (widget.state.backendConnected && mySeat != null) {
-        seatResult = await widget.state.backend.setSeatResult(
-          roomId: widget.room.id,
-          userId: widget.state.userId,
-          seatIndex: mySeat,
-          micMuted: !enable,
-        );
-      }
-      // The local roomMutedSeats set refreshes only every 20s, so it can
-      // still list a seat the moderator already unmuted. It is only a
-      // fallback when the server gave no answer.
-      if (seatResult == null && roomMutedSeats.contains(mySeat)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('This mic is muted by room owner/admin'),
-          ),
-        );
-        return;
-      }
-      if (enable && seatResult?['mic_muted'] == true) {
-        await rtc?.setMicPublished(false);
-        if (!mounted) return;
+      await rtc?.setMicPublished(enable);
+    } catch (_) {
+      if (mounted) {
         setState(() => muted = true);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('This mic is muted by room owner/admin'),
+            content: Text('Mic could not be turned on. Try again.'),
           ),
         );
-        return;
       }
-      await rtc?.setMicPublished(enable);
-      if (enable) _lastLocalUnmuteAt = DateTime.now();
+      return;
+    }
+    if (!widget.state.backendConnected || mySeat == null) return;
+    final seatResult = await widget.state.backend.setSeatResult(
+      roomId: widget.room.id,
+      userId: widget.state.userId,
+      seatIndex: mySeat,
+      micMuted: !enable,
+    );
+    if (!mounted) return;
+    if (enable &&
+        (seatResult?['mic_muted'] == true ||
+            (seatResult == null && roomMutedSeats.contains(mySeat)))) {
+      try {
+        await rtc?.setMicPublished(false);
+      } catch (_) {}
       if (!mounted) return;
-      setState(() => muted = !enable);
-    } catch (_) {
-      // Generic short message only — never the raw engine/server
-      // error text (2026-12-13 auto-mute fix).
-      if (!mounted) return;
+      setState(() => muted = true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Mic could not be turned on. Try again.'),
+          content: Text('This mic is muted by room owner/admin'),
         ),
       );
     }
@@ -9087,8 +9243,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       backgroundColor: Colors.transparent,
       showDragHandle: true,
       builder: (sheetContext) => Container(
-        decoration: TinniPalette.sheetDecoration,
-        child: SafeArea(
+        // Floating 40% semi-transparent (2026-12-14), text saaf safed.
+        decoration: BoxDecoration(
+          color: const Color(0x66000000),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          border: Border.all(color: TinniPalette.gold.withValues(alpha: .35)),
+        ),
+        child: ListTileTheme(
+          textColor: Colors.white,
+          iconColor: TinniPalette.brightGold,
+          child: SafeArea(
           key: const Key('reference-seat-control-panel'),
           child: ListView(
             shrinkWrap: true,
@@ -9199,10 +9363,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   ),
                   onTap: () async {
                     Navigator.pop(sheetContext);
-                    if (mySeat != null && mySeat != seat) {
-                      final left = await _leaveMySeat();
-                      if (!left) return;
-                    }
                     await _takeSeatDirect(seat);
                   },
                 ),
@@ -9247,6 +9407,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   },
                 ),
             ],
+          ),
           ),
         ),
       ),
@@ -13951,7 +14112,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                       Widget seatTile(int seat) {
                         final mine = mySeat == seat;
                         final member = membersBySeat[seat];
-                        final avatar = member?['avatar_key']?.toString();
+                        // Seated DP rule (2026-12-14): jis seat par koi
+                        // hoga usi user ki DP show hogi. Apni seat par
+                        // member row poll se late aaye tab bhi apni DP
+                        // turant dikhegi (throne nahi).
+                        final memberAvatar = member?['avatar_key']
+                            ?.toString()
+                            .trim();
+                        final avatar =
+                            (memberAvatar != null && memberAvatar.isNotEmpty)
+                            ? memberAvatar
+                            : (mine ? widget.state.avatarKey : null);
                         final vipLevel =
                             int.tryParse(
                               member?['active_vip_level']?.toString() ?? '',
@@ -13986,10 +14157,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           'frame_sapphire' => 4,
                           _ => vipLevel,
                         };
-                        final micOn =
-                            member != null &&
-                            (member['mic_muted'] == 0 ||
-                                member['mic_muted']?.toString() == '0');
+                        final micOn = mine
+                            ? !muted
+                            : member != null &&
+                                  (member['mic_muted'] == 0 ||
+                                      member['mic_muted']?.toString() == '0');
                         final memberId = member?['user_id']?.toString() ?? '';
                         final seatUserId = memberId.isNotEmpty
                             ? memberId
@@ -14061,7 +14233,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                               ]
                                             : null,
                                       ),
-                                      child: member != null
+                                      child: (member != null || mine)
                                           ? Stack(
                                               clipBehavior: Clip.none,
                                               children: [
@@ -14178,13 +14350,24 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                                 ),
                                                 if (lockedSeats.contains(seat))
                                                   Center(
-                                                    child: Opacity(
-                                                      opacity: 0.40,
+                                                    child: Container(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            5,
+                                                          ),
+                                                      decoration:
+                                                          const BoxDecoration(
+                                                            color: Color(
+                                                              0xB3000000,
+                                                            ),
+                                                            shape:
+                                                                BoxShape.circle,
+                                                          ),
                                                       child: Icon(
                                                         Icons.lock_rounded,
                                                         size: diameter < 48
-                                                            ? 17
-                                                            : 22,
+                                                            ? 20
+                                                            : 28,
                                                         color: TinniPalette
                                                             .brightGold,
                                                       ),
@@ -18906,8 +19089,22 @@ class _ThroneSeatArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Throne Luxury v11 (2026-12-14): empty seat = luxury throne art
+    // (Host laal, baaki hari, golden frame). Occupied seat keeps only
+    // the golden ring so the seated user's DP shows saaf inside it.
+    if (throne) {
+      return Image.asset(
+        host
+            ? 'assets/images/throne_host_luxury.png'
+            : 'assets/images/throne_guest_luxury.png',
+        fit: BoxFit.contain,
+        cacheWidth: 256,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+      );
+    }
     return CustomPaint(
-      painter: _ThroneSeatPainter(host: host, throne: throne),
+      painter: _ThroneSeatPainter(host: host, throne: false),
       size: Size.infinite,
     );
   }
