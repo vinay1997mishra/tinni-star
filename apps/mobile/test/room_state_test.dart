@@ -273,4 +273,27 @@ void main() {
     expect(source, contains("'avatar_key': widget.state.avatarKey"));
     expect(source, contains("'active_vip_level': widget.state.vipLevel"));
   });
+
+  test('throne luxury + seated DP + instant seat/voice (2026-12-14)', () {
+    final source = File('lib/screens/room_screen.dart').readAsStringSync();
+    // Throne Luxury v11: Host laal, baaki hari art; bada taala.
+    expect(source, contains('assets/images/throne_host_luxury.png'));
+    expect(source, contains('assets/images/throne_guest_luxury.png'));
+    expect(source, contains('Icons.lock_rounded'));
+    // Jis seat par koi hoga usi ki DP; apni DP poll se pehle bhi.
+    expect(source, contains('(member != null || mine)'));
+    expect(source, contains('mine ? widget.state.avatarKey : null'));
+    // Optimistic seat + mic: server peeche, DP/naam/voice turant.
+    expect(source, contains('Optimistic turant (2026-12-14)'));
+    expect(source, contains('_publishMicInstant'));
+    expect(source, contains('micMuted: false'));
+    // Gift box cache se turant.
+    expect(source, contains('_giftCatalogCache'));
+    expect(source, contains('_showEmptySeatOptions'));
+    expect(source, contains('empty-seat-options-panel'));
+    expect(source, contains('_prefetchGiftCatalog'));
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('assets/images/throne_host_luxury.png'));
+    expect(pubspec, contains('assets/images/throne_guest_luxury.png'));
+  });
 }
