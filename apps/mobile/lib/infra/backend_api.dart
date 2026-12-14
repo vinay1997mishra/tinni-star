@@ -20,7 +20,7 @@ class BackendApi {
     r'(gifts/send|/bet|purchase|claim|red-envelope|lucky-pouch|'
     r'weekly-signin|daily-reward|withdraw|exchange|convert|transfer|'
     r'family/wallet/send|play/verify|lucky-game/[^/]+/join|cashout|'
-    r'lucky777/spin)',
+    r'lucky777/spin|megawheel/spin)',
   );
 
   static bool isMoneyPath(String path) => _moneyPath.hasMatch(path);
@@ -2189,6 +2189,27 @@ class BackendApi {
   }) => _json(
     'POST',
     '/api/games/lucky777/spin',
+    returnErrorBody: true,
+    body: <String, dynamic>{'amount': amount, 'request_id': requestId},
+  );
+
+  /// Mega Wheel (2026-12-14): wheel spin, bet coins se (Tinni
+  /// 200 se start, amounts backend config se). H5 page bridge se
+  /// ye calls karta hai; spin request_id se hota hai taaki retry
+  /// par double spin/charge na ho. Backend reply as-is H5 ko
+  /// jata hai.
+  Future<Map<String, dynamic>?> megaWheelState() =>
+      _json('GET', '/api/games/megawheel/state', returnErrorBody: true);
+
+  Future<Map<String, dynamic>?> megaWheelMySpins() =>
+      _json('GET', '/api/games/megawheel/my-spins', returnErrorBody: true);
+
+  Future<Map<String, dynamic>?> megaWheelSpin({
+    required int amount,
+    required String requestId,
+  }) => _json(
+    'POST',
+    '/api/games/megawheel/spin',
     returnErrorBody: true,
     body: <String, dynamic>{'amount': amount, 'request_id': requestId},
   );

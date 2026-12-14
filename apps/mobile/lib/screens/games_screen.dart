@@ -17,6 +17,7 @@ class GamesScreen extends StatefulWidget {
     this.onGreedyGirl,
     this.onAviator,
     this.onLucky777,
+    this.onMegaWheel,
     this.roomOwnerUserId,
     this.onGameRoom,
     this.onToggleMic,
@@ -31,6 +32,7 @@ class GamesScreen extends StatefulWidget {
   final VoidCallback? onGreedyGirl;
   final VoidCallback? onAviator;
   final VoidCallback? onLucky777;
+  final VoidCallback? onMegaWheel;
   final String? roomOwnerUserId;
   final VoidCallback? onGameRoom;
   final Future<void> Function()? onToggleMic;
@@ -139,6 +141,19 @@ class _GamesScreenState extends State<GamesScreen> {
       MaterialPageRoute<void>(
         builder: (_) =>
             H5WebViewScreen(page: H5Page.lucky777, state: widget.state),
+      ),
+    );
+  }
+
+  /// Mega Wheel (2026-12-14): Lucky 777 jaisi H5 page, bridge
+  /// driven — full screen khulta hai jab room ke bahar se aaye;
+  /// room ke andar onMegaWheel overlay kholta hai.
+  Future<void> _openMegaWheel() async {
+    await NavGuard.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            H5WebViewScreen(page: H5Page.megaWheel, state: widget.state),
       ),
     );
   }
@@ -349,6 +364,22 @@ class _GamesScreenState extends State<GamesScreen> {
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: widget.onLucky777 ?? _openLucky777,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              key: const Key('open-megawheel'),
+              leading: const Text('🎡', style: TextStyle(fontSize: 32)),
+              title: const Text(
+                'MEGA WHEEL',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: const Text(
+                'Spin the wheel • land on a multiplier and win coins',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: widget.onMegaWheel ?? _openMegaWheel,
             ),
           ),
           const SizedBox(height: 10),
