@@ -6373,8 +6373,20 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       }
       return false;
     }
-    // Moderator mute server par laga ho to mic band, bina technical text.
-    if (result?['mic_muted'] == true && mounted) {
+    // Server seat-take par mic_muted=1 bhejta hai (purana muted-seat
+    // design). Moderator mute na ho to turant unmute confirm bhejo,
+    // mic on rahega — voice seat baithte hi (2026-12-14).
+    if (result?['mic_muted'] == true && !roomMutedSeats.contains(seat)) {
+      _lastLocalUnmuteAt = DateTime.now();
+      unawaited(
+        widget.state.backend.setSeatResult(
+          roomId: widget.room.id,
+          userId: widget.state.userId,
+          seatIndex: seat,
+          micMuted: false,
+        ),
+      );
+    } else if (result?['mic_muted'] == true && mounted) {
       try {
         await rtc?.setMicPublished(false);
       } catch (_) {}
