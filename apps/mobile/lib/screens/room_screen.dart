@@ -9719,6 +9719,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // splits. Existing flights are NOT restarted (giftEffectSequence is
     // left alone), only the clear timer is pushed out so the last copy
     // gets its full flight.
+    // Continuous combo (2026-12-14): a repeat send to receivers who
+    // are ALREADY in the effect is a new send, not a split copy — it
+    // must restart the flight so every tap shows the gift clearly.
+    // Coalescing it left the old tween running into its fade, so the
+    // gift turned transparent and the combo looked invisible.
     final sameBatch =
         activeGiftEffect != null &&
         activeGiftEffect!['id']?.toString() == gift['id']?.toString() &&
@@ -9726,7 +9731,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         activeGiftSenderId != null &&
         activeGiftSenderId == senderId &&
         _giftEffectStartedAt != null &&
-        now.difference(_giftEffectStartedAt!).inMilliseconds < 600;
+        now.difference(_giftEffectStartedAt!).inMilliseconds < 600 &&
+        ids.any((id) => !activeGiftReceiverIds.contains(id));
     giftEffectTimer?.cancel();
     if (sameBatch) {
       setState(() {
@@ -9915,9 +9921,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           final flight = value < holdEnd
               ? 0.0
               : ((value - holdEnd) / (1 - holdEnd)).clamp(0.0, 1.0).toDouble();
-          final fade = flight < .72
+          // Stay fully opaque almost to the DP (2026-12-14): fading
+          // from 72% of the flight made the gift look transparent for
+          // most of its life, especially when the thumb landed late.
+          // Only the last 8% fades out.
+          final fade = flight < .92
               ? 1.0
-              : ((1 - flight) / .28).clamp(0.0, 1.0).toDouble();
+              : ((1 - flight) / .08).clamp(0.0, 1.0).toDouble();
           // Full animation: the SVGA does its own pop-in, so the
           // Flutter scale stays at 1.0 during the hold. Dragons
           // (Vinay, 2026-11-22): shrink while flying to the DP —

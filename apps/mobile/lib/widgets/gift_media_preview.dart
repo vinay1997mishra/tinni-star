@@ -152,6 +152,10 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
           cachedFile,
           cacheWidth: 384,
           fit: widget.fit,
+          // Thumb -> full-size swap (2026-12-14): keep the thumb on
+          // screen until the full art is decoded. Without this the
+          // seat gift went transparent/blank during the swap.
+          gaplessPlayback: true,
           errorBuilder: (_, __, ___) => _blankFallback(),
         );
       }
@@ -168,6 +172,7 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
         thumbUrl,
         fit: widget.fit,
         cacheWidth: 384,
+        gaplessPlayback: true,
         headers: isPublicBucket ? null : widget.backend.fileHeaders,
         errorBuilder: (_, __, ___) => _blankFallback(),
       );

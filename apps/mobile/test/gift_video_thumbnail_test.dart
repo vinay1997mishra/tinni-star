@@ -34,6 +34,16 @@ void main() {
     expect(api, contains('normalizeGiftSendResult'));
     expect(api, contains('sender_coin_balance'));
     expect(mediaCache, contains('storage.googleapis.com'));
+    // Transparent gift fix (2026-12-14): thumb -> full swap never
+    // blanks (gapless), a continuous combo repeat to the same
+    // receivers restarts the flight instead of coalescing into the
+    // fade, and the gift stays opaque until the last 8% of flight.
+    expect(preview, contains('gaplessPlayback: true'));
+    expect(
+      room,
+      contains('ids.any((id) => !activeGiftReceiverIds.contains(id))'),
+    );
+    expect(room, contains('flight < .92'));
     expect(festival, contains('GiftMediaPreview('));
     // CP + Country categories are gone (Tinni, 2026-12-07): the 384 old
     // gifts were permanently removed, so the pickers only list the four
