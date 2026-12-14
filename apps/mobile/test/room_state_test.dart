@@ -206,10 +206,9 @@ void main() {
     // non-moderators, and the app's own admin flag can lag the server.
     expect(tap, isNot(contains('lockedSeats.contains(seat)')));
     expect(tap, isNot(contains('Leave your current seat first')));
-    // Moving seats leaves the current seat first, then takes the new
-    // one — same as the owner/admin Take Seat tile.
-    expect(tap, contains('if (mySeat != null && mySeat != seat) {'));
-    expect(tap, contains('final left = await _leaveMySeat();'));
+    // Moving seats is a direct optimistic move (2026-12-14): no
+    // leave-then-take server waits, DP/naam turant nayi seat par.
+    expect(tap, isNot(contains('await _leaveMySeat();')));
     expect(tap, contains('await _takeSeatDirect(seat);'));
     // The server's 409 still surfaces as 'This seat is locked.' — via
     // seatTakeErrorMessage, which maps both 'seat_locked' and the plain
