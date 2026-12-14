@@ -6413,6 +6413,29 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     await _takeSeatDirect(seat);
   }
 
+  Future<void> _tapSeat(int seat) async {
+    final occupied = membersBySeat[seat];
+
+    if (mySeat == seat) {
+      await _showMySeatLeavePanel();
+      return;
+    }
+
+    if (occupied != null) {
+      await _showSeatMemberProfile(occupied, seat);
+      return;
+    }
+
+    // Seat touch options turant (2026-12-14): khali seat tap par
+    // options sheet local se millisecond me khulegi — owner/admin ko
+    // poore controls, baaki ko Take Seat option. Take Seat optimistic.
+    if (isRoomAdmin) {
+      await _showSeatControls(seat);
+      return;
+    }
+    await _showEmptySeatOptions(seat);
+  }
+
   /// Khali seat touch options (2026-12-14): sheet local data se turant
   /// khulti hai, server ka wait nahi. Take Seat optimistic hai.
   Future<void> _showEmptySeatOptions(int seat) async {
@@ -6460,29 +6483,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         ),
       ),
     );
-  }
-
-  Future<void> _tapSeat(int seat) async {
-    final occupied = membersBySeat[seat];
-
-    if (mySeat == seat) {
-      await _showMySeatLeavePanel();
-      return;
-    }
-
-    if (occupied != null) {
-      await _showSeatMemberProfile(occupied, seat);
-      return;
-    }
-
-    // Seat touch options turant (2026-12-14): khali seat tap par
-    // options sheet local se millisecond me khulegi — owner/admin ko
-    // poore controls, baaki ko Take Seat option. Take Seat optimistic.
-    if (isRoomAdmin) {
-      await _showSeatControls(seat);
-      return;
-    }
-    await _showEmptySeatOptions(seat);
   }
 
   Future<void> _toggleMic() async {
