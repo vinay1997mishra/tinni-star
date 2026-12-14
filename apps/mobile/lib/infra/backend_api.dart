@@ -558,6 +558,7 @@ class BackendApi {
         authToken: token,
         body: const <String, dynamic>{},
         returnErrorBody: true,
+        timeout: const Duration(seconds: 8),
       );
 
   // Permanent Google login fix (2026-12-07): a Google account with no

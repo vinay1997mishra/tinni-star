@@ -496,22 +496,62 @@ class AppState extends ChangeNotifier {
 
     if (token.isNotEmpty) {
       BackendApi.sessionToken = token;
+      // Speed (2026-12-15): saved session hai to app TURANT khulega --
+      // phone cache (naam/DP/party list) se pehla frame, server verify
+      // peeche. Pehle refreshSession ka network wait splash par atka
+      // rakhta tha (cold start ~3.4s). Terminal error (ban/expired) par
+      // background verify session saaf karke login par bhej dega;
+      // offline/transient par cached session chalta rahega.
+      sessionToken = token;
+      authProvider = provider;
+      userId = savedUserId;
+      BackendApi.userId = savedUserId;
+      final savedName = prefs.getString(_sessionDisplayNameKey)?.trim() ?? '';
+      if (displayName == 'Tinni Star User' && savedName.isNotEmpty) {
+        displayName = savedName;
+      }
+      dateOfBirth = prefs.getString(_sessionDateOfBirthKey);
+      needsProfileSetup =
+          prefs.getBool(_sessionNeedsProfileSetupKey) ??
+          (dateOfBirth?.trim().isNotEmpty != true);
+      backendConnected = true;
+      isAuthenticated = true;
+      await _loadCachedRooms();
+      unawaited(_loadRemoteData().catchError((Object error) {
+        debugPrint('Tinni Star background post-login refresh failed: $error');
+      }));
+      unawaited(_verifyRestoredSession(token, provider, savedUserId));
+      return true;
+    }
+    await _clearPersistedSession();
+    return false;
+  }
 
-      // Refresh first so closing/reopening the app never turns a normal
-      // 7-day access-token expiry into a logout or a new user ID.
+  static const String _sessionNeedsProfileSetupKey =
+      'tinnistar.session_needs_profile_setup';
+
+  /// Background verify for the optimistic cold start above: refresh the
+  /// session (7-day expiry never becomes a logout), fall back to the
+  /// profile, and only a confirmed terminal error clears the login.
+  Future<void> _verifyRestoredSession(
+    String token,
+    String provider,
+    String savedUserId,
+  ) async {
+    try {
       final refreshed = await backend.refreshSession(token: token);
       final refreshedProvider =
           refreshed?['provider']?.toString().trim() ?? '';
       if (refreshed?['ok'] == true &&
           refreshed?['token'] is String &&
           refreshed?['user'] is Map) {
-        return _applySession(
+        await _applySession(
           <String, dynamic>{
             'token': refreshed!['token'],
             'user': Map<String, dynamic>.from(refreshed['user'] as Map),
           },
           provider: refreshedProvider.isNotEmpty ? refreshedProvider : provider,
-          notify: false,
+          loadRemote: false,
         );
       }
 
@@ -520,13 +560,13 @@ class AppState extends ChangeNotifier {
       final profile = await backend.userProfile(userId: savedUserId);
       final user = profile?['user'];
       if (profile?['ok'] == true && user is Map) {
-        return _applySession(
+        await _applySession(
           <String, dynamic>{
             'token': token,
             'user': Map<String, dynamic>.from(user),
           },
           provider: provider,
-          notify: false,
+          loadRemote: false,
         );
       }
 
@@ -547,7 +587,7 @@ class AppState extends ChangeNotifier {
       if (refreshed == null &&
           profile == null ||
           (!refreshIsTerminal && !profileIsTerminal)) {
-        throw StateError('Session restore temporarily unavailable');
+        return; // transient: cached session chalta rahega
       }
       if (refreshError == 'session_relogin_required' ||
           profileError == 'session_relogin_required') {
@@ -555,10 +595,16 @@ class AppState extends ChangeNotifier {
       }
       // Only a confirmed invalid/revoked account or token is cleared.
       BackendApi.sessionToken = null;
+      sessionToken = null;
+      isAuthenticated = false;
+      backendConnected = false;
+      await _clearPersistedSession();
+      notifyListeners();
+    } catch (error) {
+      // Transient verify failure: cached session stays, next launch
+      // (or the relogin guard) settles it. Never logout on a hiccup.
+      debugPrint('Tinni Star background session verify failed: $error');
     }
-
-    await _clearPersistedSession();
-    return false;
   }
 
   Future<void> _persistSession() async {
@@ -575,6 +621,7 @@ class AppState extends ChangeNotifier {
     await prefs.setString(_sessionProviderKey, provider);
     await prefs.setString(_sessionUserIdKey, userId);
     await prefs.setString(_sessionDisplayNameKey, displayName);
+    await prefs.setBool(_sessionNeedsProfileSetupKey, needsProfileSetup);
     final dob = dateOfBirth?.trim() ?? '';
     if (dob.isEmpty) {
       await prefs.remove(_sessionDateOfBirthKey);
@@ -810,6 +857,7 @@ class AppState extends ChangeNotifier {
     Map<String, dynamic>? session, {
     required String provider,
     bool notify = true,
+    bool loadRemote = true,
   }) async {
     final token = session?['token']?.toString();
     final user = session?['user'];
@@ -924,9 +972,11 @@ class AppState extends ChangeNotifier {
     // Wallet, rooms, VIP and inbox refresh in the background instead of
     // serially delaying the login transition.
     if (notify) notifyListeners();
-    unawaited(_loadRemoteData().catchError((Object error) {
-      debugPrint('Tinni Star background post-login refresh failed: $error');
-    }));
+    if (loadRemote) {
+      unawaited(_loadRemoteData().catchError((Object error) {
+        debugPrint('Tinni Star background post-login refresh failed: $error');
+      }));
+    }
     return true;
   }
 
@@ -2006,6 +2056,83 @@ class AppState extends ChangeNotifier {
   /// user can enter but never use (every seat/action fails "Room not found").
   Future<void> clearOwnedRoomCache() => _clearOwnedRoomCache();
 
+  static const String _roomsCacheKey = 'tinnistar.rooms_cache';
+
+  /// Party list phone cache (2026-12-15): cold start par pichhli list
+  /// turant dikhegi, server fresh list aakar overwrite kar degi.
+  /// Sirf public room info hai -- coins/token kabhi nahi.
+  Future<void> _loadCachedRooms() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_roomsCacheKey)?.trim() ?? '';
+      if (raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final cached = <RoomSummary>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        final id = item['id']?.toString().trim() ?? '';
+        if (id.isEmpty) continue;
+        cached.add(RoomSummary(
+          id: id,
+          displayId: item['displayId']?.toString(),
+          name: item['name']?.toString() ?? 'Room',
+          ownerName: item['ownerName']?.toString() ?? '',
+          ownerUserId: item['ownerUserId']?.toString() ?? '',
+          online: int.tryParse(item['online']?.toString() ?? '') ?? 0,
+          seatCount: int.tryParse(item['seatCount']?.toString() ?? '') ?? 12,
+          avatarKey: item['avatarKey']?.toString(),
+          partyMode: item['partyMode']?.toString() ?? 'Friends-making Party',
+          roomMode: item['roomMode']?.toString() ?? 'voice',
+          vipOnlyLevel:
+              int.tryParse(item['vipOnlyLevel']?.toString() ?? '') ?? 0,
+          pinPosition: int.tryParse(item['pinPosition']?.toString() ?? ''),
+          giftExp: int.tryParse(item['giftExp']?.toString() ?? '') ?? 0,
+          rocketLevel:
+              int.tryParse(item['rocketLevel']?.toString() ?? '') ?? 0,
+          rocketLaunchedAt:
+              int.tryParse(item['rocketLaunchedAt']?.toString() ?? '') ?? 0,
+        ));
+      }
+      if (cached.isNotEmpty && rooms.isEmpty) {
+        rooms
+          ..clear()
+          ..addAll(cached);
+      }
+    } catch (_) {
+      // Cache best-effort hai; startup isse kabhi nahi rukta.
+    }
+  }
+
+  Future<void> _saveCachedRooms() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _roomsCacheKey,
+        jsonEncode(<Map<String, Object?>>[
+          for (final room in rooms.take(60))
+            <String, Object?>{
+              'id': room.id,
+              'displayId': room.displayId,
+              'name': room.name,
+              'ownerName': room.ownerName,
+              'ownerUserId': room.ownerUserId,
+              'online': room.online,
+              'seatCount': room.seatCount,
+              'avatarKey': room.avatarKey,
+              'partyMode': room.partyMode,
+              'roomMode': room.roomMode,
+              'vipOnlyLevel': room.vipOnlyLevel,
+              'pinPosition': room.pinPosition,
+              'giftExp': room.giftExp,
+              'rocketLevel': room.rocketLevel,
+              'rocketLaunchedAt': room.rocketLaunchedAt,
+            },
+        ]),
+      );
+    } catch (_) {}
+  }
+
   Future<void> _replaceRoomsFromRemote(List<Map<String, dynamic>> rows) async {
     final cachedOwnedRoom = await _readOwnedRoomCache();
     final byId = <String, RoomSummary>{};
@@ -2050,6 +2177,7 @@ class AppState extends ChangeNotifier {
     rooms
       ..clear()
       ..addAll(byId.values);
+    unawaited(_saveCachedRooms());
     for (final room in rooms) {
       if (room.ownerUserId == userId) {
         await _writeOwnedRoomCache(room);
