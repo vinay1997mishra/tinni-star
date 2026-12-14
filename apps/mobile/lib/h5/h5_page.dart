@@ -91,6 +91,7 @@ class H5Urls {
       H5Page.uno ||
       H5Page.aviator ||
       H5Page.greedyGirl ||
+      H5Page.girlsParty ||
       H5Page.lucky777 ||
       H5Page.megaWheel => true,
       _ => false,
@@ -142,7 +143,7 @@ class H5Urls {
       H5Page.vip => 'vip/vip.html',
       H5Page.store => 'store/store.html',
       H5Page.ludo => 'ludo.html',
-      H5Page.girlsParty => 'girls-party.html',
+      H5Page.girlsParty => 'tinni/girls-party.html',
       // Greedy Girl (2026-12-14): Tinni ki apni copy tinni/ prefix
       // par, direct-GCS — signed-R2/Worker purani green food wali
       // file serve kar raha tha, isliye naya red design dikha nahi.
@@ -195,7 +196,7 @@ class H5Urls {
       H5Page.vip => '/vip/vip.html',
       H5Page.store => '/store/store.html',
       H5Page.ludo => '/ludo.html',
-      H5Page.girlsParty => '/girls-party.html',
+      H5Page.girlsParty => '/tinni/girls-party.html',
       H5Page.greedyGirl => '/tinni/greedy-girl.html',
       H5Page.aviator => '/aviator.html',
       H5Page.lucky777 => '/tinni/lucky777.html',
@@ -690,6 +691,7 @@ class H5WebViewState extends State<H5WebView> {
     // data window.a bridge se aata hai.
     if (widget.page == H5Page.aviator ||
         widget.page == H5Page.greedyGirl ||
+        widget.page == H5Page.girlsParty ||
         widget.page == H5Page.lucky777 ||
         widget.page == H5Page.megaWheel) {
       final Uri baseUri = Uri.parse(H5Urls.urlFor(widget.page));

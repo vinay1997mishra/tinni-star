@@ -34,9 +34,24 @@ void main() {
     expect(state, contains('BackendApi.userId = null;'));
   });
 
+  test('no duplicate or demo game entries in games list', () {
+    final games = File('lib/screens/games_screen.dart').readAsStringSync();
+    expect(games, isNot(contains('LocalLudo')));
+    expect(games, isNot(contains('Play on this phone')));
+    expect(games, isNot(contains('showFruitParty')));
+    expect(games, contains('_openGirlsParty'));
+    expect(games, contains('H5Page.ludoLobby'));
+    expect(H5Urls.isDirectGcs(H5Page.girlsParty), isTrue);
+    expect(H5Urls.keyFor(H5Page.girlsParty), 'tinni/girls-party.html');
+    expect(File('lib/screens/local_ludo_screen.dart').existsSync(), isFalse);
+    expect(File('lib/games/local_ludo_game.dart').existsSync(), isFalse);
+  });
+
   test('occupied seat shows only the name, no heart count pill', () {
     final room = File('lib/screens/room_screen.dart').readAsStringSync();
     expect(room, isNot(contains('Heart count pill')));
     expect(room, isNot(contains('_compactCharm')));
   });
 }
+// Duplicate/demo rule (2026-12-14): ek game ek hi entry, demo/local
+// game nahi — checks upar wale test file ke saath CI me chalte hain.
