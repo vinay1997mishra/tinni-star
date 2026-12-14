@@ -264,6 +264,34 @@ class BackendApi {
       ? userFileUrl(key)
       : '$origin/api/files?key=${Uri.encodeQueryComponent(key)}';
 
+  /// Public asset bucket base for THIS app (GCloud, 2026-12-13):
+  /// catalog art lives here under this app's own prefix, never
+  /// another app's.
+  static String get assetBase => decodeHidden(kHiddenAssetBaseFragments);
+
+  /// Small tile thumbnail for a gift image (2026-12-14): the catalog
+  /// art is a ~2MB PNG served through the backend file route, so a
+  /// first gift-box open stayed blank for about a minute. Tiles load
+  /// the 256px WebP thumb (~30KB) from this app's own prefix in the
+  /// public media bucket instead (the first thumb build pointed at
+  /// the bucket root, where this app's thumbs do not live, and sent
+  /// the session header the bucket rejects with 401 — both made
+  /// every tile blank); callers fall back to the full-size fileUrl
+  /// when no thumb exists (new uploads).
+  String giftThumbUrl(String assetKey) {
+    final key = assetKey.trim();
+    final lower = key.toLowerCase();
+    final isImage = lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp');
+    if (!key.startsWith('gifts/') || key.startsWith('gifts/thumb/') || !isImage) {
+      return fileUrl(key);
+    }
+    final dot = key.lastIndexOf('.');
+    return '$assetBase/gifts/thumb/${key.substring(6, dot)}.webp';
+  }
+
   /// URL of a private user-ID file (bucket "tinnistar-id-info"). The
   /// file is served ONLY through the Worker with the user's session —
   /// there is no public R2 URL for it. [key] must be the user's own
@@ -1878,22 +1906,76 @@ class BackendApi {
     required String giftId,
     required int coinCost,
     int count = 1,
-  }) => _json(
-    'POST',
-    '/api/gifts/send',
-    // Return server rejection codes so the room can show the actual reason.
-    returnErrorBody: true,
-    body: <String, dynamic>{
-      if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,
-      'sender_user_id': senderUserId,
-      'receiver_user_id': receiverUserId,
-      'receiver_id': receiverUserId,
-      'gift_id': giftId,
-      'coin_cost': coinCost,
-      'count': count,
-      'idempotency_key': _idempotencyKey(),
-    },
-  );
+  }) async {
+    // One idempotency key for this attempt (2026-12-14): a transport
+    // failure after the server committed used to read as "Gift was
+    // not sent" while the coins were already cut. Retrying once with
+    // the SAME key returns the original result, never a second debit.
+    final attemptKey = _idempotencyKey();
+    Future<Map<String, dynamic>?> attempt() => _json(
+          'POST',
+          '/api/gifts/send',
+          // Return server rejection codes so the room can show the actual reason.
+          returnErrorBody: true,
+          timeout: const Duration(seconds: 30),
+          body: <String, dynamic>{
+            if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,
+            'sender_user_id': senderUserId,
+            'receiver_user_id': receiverUserId,
+            'receiver_id': receiverUserId,
+            'gift_id': giftId,
+            'coin_cost': coinCost,
+            'count': count,
+            'idempotency_key': attemptKey,
+          },
+        );
+    var result = await attempt();
+    if (result == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      result = await attempt();
+    }
+    return normalizeGiftSendResult(result, receiverUserId);
+  }
+
+  /// The GCloud gift-send route answers {ok, events, sender:{coins},
+  /// receivers:[{diamonds}], total_cost, sender_win}; the room code
+  /// was written for the Worker shape {sender_coin_balance,
+  /// receiver_diamond_balance, gift_total_cost, lucky_win_coins,
+  /// event_id}. Map the GCloud shape onto the Worker fields here, in
+  /// one place, so a committed send is never read as a failure
+  /// (2026-12-14: coins cut, room said "Gift was not sent").
+  static Map<String, dynamic>? normalizeGiftSendResult(
+    Map<String, dynamic>? result,
+    String receiverUserId,
+  ) {
+    if (result == null || result['ok'] != true) return result;
+    final out = Map<String, dynamic>.from(result);
+    final sender = out['sender'];
+    if (out['sender_coin_balance'] == null && sender is Map) {
+      out['sender_coin_balance'] = sender['coins'];
+    }
+    out['gift_total_cost'] ??= out['total_cost'];
+    out['lucky_win_coins'] ??= out['sender_win'];
+    final events = out['events'];
+    if (events is List && events.isNotEmpty && events.first is Map) {
+      final event = events.first as Map;
+      out['event_id'] ??= event['id'];
+      out['gift_count'] ??= event['count'];
+      out['lucky_multiplier'] ??= event['lucky_multiplier'];
+    }
+    if (out['receiver_diamond_balance'] == null) {
+      final receivers = out['receivers'];
+      if (receivers is List) {
+        for (final row in receivers) {
+          if (row is Map && row['user_id']?.toString() == receiverUserId) {
+            out['receiver_diamond_balance'] = row['diamonds'];
+            break;
+          }
+        }
+      }
+    }
+    return out;
+  }
 
   Future<List<Map<String, dynamic>>> uniqueIdCatalog({
     required String userId,

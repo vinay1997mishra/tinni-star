@@ -92,16 +92,30 @@ class GiftMediaCache {
     Map<String, String>? headers,
   }) async {
     try {
-      final request = await _httpClient
-          .getUrl(Uri.parse(url))
-          .timeout(backendRequestTimeout);
-      headers?.forEach(request.headers.set);
+      final uri = Uri.parse(url);
+      final request =
+          await _httpClient.getUrl(uri).timeout(backendRequestTimeout);
+      // The public asset bucket rejects any Authorization header
+      // (401, verified 2026-12-14): session headers go only to our
+      // own backend, never to the bucket host. This was why every
+      // gift thumb failed and the box stayed blank.
+      final isPublicBucket = uri.host == 'storage.googleapis.com';
+      headers?.forEach((name, value) {
+        if (isPublicBucket &&
+            name.toLowerCase() == HttpHeaders.authorizationHeader) {
+          return;
+        }
+        request.headers.set(name, value);
+      });
       request.headers.set('x-app-id', BackendApi.appId);
       final response = await request.close().timeout(backendRequestTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return null;
       }
-      final bytes = await consolidateHttpClientResponseBytes(response);
+      // Body wait is bounded too: a stalled stream used to hang the
+      // tile download forever with no error and no retry.
+      final bytes = await consolidateHttpClientResponseBytes(response)
+          .timeout(backendRequestTimeout);
       if (bytes.isEmpty) return null;
       final tmp = File('${file.path}.tmp');
       await tmp.writeAsBytes(bytes, flush: true);
@@ -115,30 +129,50 @@ class GiftMediaCache {
   /// Cached file for [key], downloading it first if missing. Null when the
   /// key is empty or the download fails — the caller shows the emoji
   /// fallback in that case, never a spinner.
-  Future<File?> fileFor(BackendApi backend, String key) {
+  Future<File?> fileFor(BackendApi backend, String key,
+      {bool fullSize = false}) {
     final trimmed = key.trim();
     if (trimmed.isEmpty) return Future<File?>.value(null);
-    final known = _knownFiles['k:$trimmed'];
+    final cacheKey = fullSize ? 'kf:$trimmed' : 'k:$trimmed';
+    final known = _knownFiles[cacheKey];
     if (known != null) return Future<File?>.value(known);
     // Coalesce: many tiles asking for the same file share one download.
-    return _inFlight.putIfAbsent('k:$trimmed', () async {
+    return _inFlight.putIfAbsent(cacheKey, () async {
       try {
         final dir = await _giftMediaDir();
-        final file = File('${dir.path}/${fileNameForKey(trimmed)}');
-        final cached = await _validFile(file);
-        final result =
-            cached ??
-            await _download(
-              backend.fileUrl(trimmed),
+        final file = File(
+            '${dir.path}/${fileNameForKey(trimmed)}${fullSize ? '' : '.thumb.webp'}');
+        var result = await _validFile(file);
+        if (result == null && !fullSize) {
+          // 256px thumb (~30KB) instead of the ~2MB tile PNG, so the
+          // gift box never sits blank on first open (2026-12-14).
+          // One retry: a single dropped download must not leave the
+          // tile blank until the box is reopened.
+          result = await _download(
+            backend.giftThumbUrl(trimmed),
+            file,
+            headers: backend.fileHeaders,
+          );
+          if (result == null) {
+            await Future<void>.delayed(const Duration(milliseconds: 600));
+            result = await _download(
+              backend.giftThumbUrl(trimmed),
               file,
               headers: backend.fileHeaders,
             );
-        if (result != null) _knownFiles['k:$trimmed'] = result;
+          }
+        }
+        result ??= await _download(
+          backend.fileUrl(trimmed),
+          file,
+          headers: backend.fileHeaders,
+        );
+        if (result != null) _knownFiles[cacheKey] = result;
         return result;
       } catch (_) {
         return null;
       } finally {
-        _inFlight.remove('k:$trimmed');
+        _inFlight.remove(cacheKey);
       }
     });
   }

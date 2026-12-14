@@ -324,7 +324,9 @@ jobs:
           retention-days: 14
 
       - name: Publish APK to rolling GitHub Release
-        if: github.event_name != 'pull_request'
+        # Push only: a workflow_dispatch run must never overwrite the
+        # rolling release with an unmerged branch build.
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash

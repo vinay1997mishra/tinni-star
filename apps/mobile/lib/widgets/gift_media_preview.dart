@@ -17,6 +17,7 @@ class GiftMediaPreview extends StatefulWidget {
     this.glbKey = '',
     this.localAsset = '',
     this.fit = BoxFit.cover,
+    this.fullSize = false,
   });
 
   final BackendApi backend;
@@ -27,6 +28,9 @@ class GiftMediaPreview extends StatefulWidget {
   // a gift never shows a blank tile when its catalog call fails.
   final String localAsset;
   final BoxFit fit;
+  // Big seat effect keeps the full-size art; small tiles use the
+  // 256px thumb so the gift box never sits blank (2026-12-14).
+  final bool fullSize;
 
   @override
   State<GiftMediaPreview> createState() => _GiftMediaPreviewState();
@@ -64,9 +68,21 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
   Future<void> _loadCachedImage() async {
     final key = widget.assetKey.trim();
     if (key.isEmpty) return;
-    final file = await GiftMediaCache.instance.fileFor(widget.backend, key);
+    // Thumb first, always (2026-12-14): the seat effect plays for
+    // about 1.4s, so a fresh full-size PNG never arrived in time and
+    // the sent gift showed no photo in the room. The 256px thumb is
+    // on screen first; the full-size art swaps in when it lands.
+    final thumbFile =
+        await GiftMediaCache.instance.fileFor(widget.backend, key);
     if (!mounted || widget.assetKey.trim() != key) return;
-    setState(() => _cachedImageFile = file);
+    if (thumbFile != null) setState(() => _cachedImageFile = thumbFile);
+    if (widget.fullSize) {
+      final fullFile = await GiftMediaCache.instance
+          .fileFor(widget.backend, key, fullSize: true);
+      if (!mounted || fullFile == null) return;
+      if (widget.assetKey.trim() != key) return;
+      setState(() => _cachedImageFile = fullFile);
+    }
   }
 
   Future<void> _configureVideo() async {
@@ -139,7 +155,22 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
           errorBuilder: (_, __, ___) => _blankFallback(),
         );
       }
-      return _blankFallback();
+      // Instant thumb (2026-12-14): while the permanent disk copy
+      // downloads, the small thumb streams straight from this app's
+      // public bucket prefix so the gift box shows photos at once
+      // instead of sitting blank. The disk file replaces it when it
+      // lands. No auth header to the bucket host (it answers 401);
+      // backend URLs keep their session headers.
+      final thumbUrl = widget.backend.giftThumbUrl(assetKey);
+      final isPublicBucket =
+          Uri.tryParse(thumbUrl)?.host == 'storage.googleapis.com';
+      return Image.network(
+        thumbUrl,
+        fit: widget.fit,
+        cacheWidth: 384,
+        headers: isPublicBucket ? null : widget.backend.fileHeaders,
+        errorBuilder: (_, __, ___) => _blankFallback(),
+      );
     }
 
     final controller = _controller;
