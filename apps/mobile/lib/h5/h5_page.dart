@@ -28,6 +28,7 @@ enum H5Page {
   greedyGirl,
   aviator,
   lucky777,
+  megaWheel,
   rocketFly,
   partyBanners,
   roomEventsBanners,
@@ -89,7 +90,8 @@ class H5Urls {
       H5Page.unoLobby ||
       H5Page.uno ||
       H5Page.aviator ||
-      H5Page.lucky777 => true,
+      H5Page.lucky777 ||
+      H5Page.megaWheel => true,
       _ => false,
     };
   }
@@ -146,6 +148,10 @@ class H5Urls {
       // tinni/ prefix par hai (app separation), Aviator jaisi
       // direct-GCS load + ?app=tinni forced.
       H5Page.lucky777 => 'tinni/lucky777.html',
+      // Mega Wheel (2026-12-14): Lucky 777 jaisi Tinni ki apni
+      // copy tinni/ prefix par, direct-GCS + ?app=tinni forced.
+      // Tinni bet 200 se start (amounts H5/backend config se).
+      H5Page.megaWheel => 'tinni/megawheel.html',
       H5Page.rocketFly => 'rocket-fly.html',
       H5Page.partyBanners => 'party-banners.html',
       H5Page.roomEventsBanners => 'room-events-banners.html',
@@ -189,6 +195,7 @@ class H5Urls {
       H5Page.greedyGirl => '/greedy-girl.html',
       H5Page.aviator => '/aviator.html',
       H5Page.lucky777 => '/tinni/lucky777.html',
+      H5Page.megaWheel => '/tinni/megawheel.html',
       H5Page.rocketFly => '/rocket-fly.html',
       H5Page.partyBanners => '/party-banners.html',
       H5Page.cp => '/cp.html',
@@ -235,6 +242,7 @@ class H5Urls {
       H5Page.greedyGirl => 'Greedy Girl',
       H5Page.aviator => 'Aviator',
       H5Page.lucky777 => 'Lucky 777',
+      H5Page.megaWheel => 'Mega Wheel',
       H5Page.rocketFly => 'Rocket',
       H5Page.partyBanners => 'Party',
       H5Page.roomEventsBanners => 'Events',
@@ -475,7 +483,8 @@ class H5WebViewState extends State<H5WebView> {
     if ((widget.page == H5Page.girlsParty ||
             widget.page == H5Page.greedyGirl ||
             widget.page == H5Page.aviator ||
-            widget.page == H5Page.lucky777) &&
+            widget.page == H5Page.lucky777 ||
+            widget.page == H5Page.megaWheel) &&
         widget.state != null) {
       final platformController = controller.platform;
       if (platformController is AndroidWebViewController) {
@@ -671,11 +680,13 @@ class H5WebViewState extends State<H5WebView> {
       controller.loadRequest(url);
       return;
     }
-    // Aviator (2026-12-13) + Lucky 777 (2026-12-14, tinni/ prefix
-    // wali copy): direct GCS load, bridge driven like Greedy Girl —
-    // ?app= forced, token URL me nahi, saara data window.a bridge
-    // se aata hai.
-    if (widget.page == H5Page.aviator || widget.page == H5Page.lucky777) {
+    // Aviator (2026-12-13) + Lucky 777 / Mega Wheel (2026-12-14,
+    // tinni/ prefix wali copy): direct GCS load, bridge driven
+    // like Greedy Girl — ?app= forced, token URL me nahi, saara
+    // data window.a bridge se aata hai.
+    if (widget.page == H5Page.aviator ||
+        widget.page == H5Page.lucky777 ||
+        widget.page == H5Page.megaWheel) {
       final Uri baseUri = Uri.parse(H5Urls.urlFor(widget.page));
       final Uri url = baseUri.replace(
         queryParameters: H5Urls.forcedQuery(
@@ -989,21 +1000,24 @@ class H5WebViewState extends State<H5WebView> {
     final bool greedy = widget.page == H5Page.greedyGirl;
     final bool aviator = widget.page == H5Page.aviator;
     final bool lucky = widget.page == H5Page.lucky777;
-    if (!girls && !greedy && !aviator && !lucky) return;
-    // Lucky 777 ke apne actions sirf usi page par, aur Lucky page
-    // par dusre games ke actions nahi chalenge (galat game ka
-    // backend call kabhi nahi jayega).
-    const Set<String> luckyActions = <String>{
+    final bool megaWheel = widget.page == H5Page.megaWheel;
+    if (!girls && !greedy && !aviator && !lucky && !megaWheel) return;
+    // Lucky 777 / Mega Wheel ke apne actions sirf unhi pages par,
+    // aur un pages par dusre games ke actions nahi chalenge (galat
+    // game ka backend call kabhi nahi jayega). Dono ke action naam
+    // ek jaise hain, backend call page se decide hota hai.
+    const Set<String> spinActions = <String>{
       'balance',
       'state',
       'spin',
       'my_spins',
       'open_recharge',
     };
-    // balance sab games ka shared action hai; baaki Lucky
-    // actions sirf Lucky page par, Lucky page par sirf wahi.
-    if ((lucky && !luckyActions.contains(action)) ||
-        (!lucky && action != 'balance' && luckyActions.contains(action))) {
+    final bool spinGame = lucky || megaWheel;
+    // balance sab games ka shared action hai; baaki spin actions
+    // sirf spin-game pages par, un pages par sirf wahi.
+    if ((spinGame && !spinActions.contains(action)) ||
+        (!spinGame && action != 'balance' && spinActions.contains(action))) {
       _gameResult(<String, dynamic>{
         'req': req,
         'ok': false,
@@ -1170,10 +1184,14 @@ class H5WebViewState extends State<H5WebView> {
         case 'state':
           // Backend reply as-is H5 ko jata hai (koi field badla
           // ya joda nahi jata).
-          result = await state.backend.lucky777State();
+          result = megaWheel
+              ? await state.backend.megaWheelState()
+              : await state.backend.lucky777State();
           break;
         case 'my_spins':
-          result = await state.backend.lucky777MySpins();
+          result = megaWheel
+              ? await state.backend.megaWheelMySpins()
+              : await state.backend.lucky777MySpins();
           break;
         case 'spin':
           final int? spinAmount = int.tryParse(
@@ -1187,10 +1205,15 @@ class H5WebViewState extends State<H5WebView> {
             result = <String, dynamic>{'ok': false, 'error': 'invalid_spin'};
             break;
           }
-          result = await state.backend.lucky777Spin(
-            amount: spinAmount,
-            requestId: spinRequestId,
-          );
+          result = megaWheel
+              ? await state.backend.megaWheelSpin(
+                  amount: spinAmount,
+                  requestId: spinRequestId,
+                )
+              : await state.backend.lucky777Spin(
+                  amount: spinAmount,
+                  requestId: spinRequestId,
+                );
           if (result?['ok'] == true) {
             // App ka wallet live rakho; H5 ko backend reply
             // as-is hi jayega, usme kuch overwrite nahi hota.
