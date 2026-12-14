@@ -92,16 +92,30 @@ class GiftMediaCache {
     Map<String, String>? headers,
   }) async {
     try {
-      final request = await _httpClient
-          .getUrl(Uri.parse(url))
-          .timeout(backendRequestTimeout);
-      headers?.forEach(request.headers.set);
+      final uri = Uri.parse(url);
+      final request =
+          await _httpClient.getUrl(uri).timeout(backendRequestTimeout);
+      // The public asset bucket rejects any Authorization header
+      // (401, verified 2026-12-14): session headers go only to our
+      // own backend, never to the bucket host. This was why every
+      // gift thumb failed and the box stayed blank.
+      final isPublicBucket = uri.host == 'storage.googleapis.com';
+      headers?.forEach((name, value) {
+        if (isPublicBucket &&
+            name.toLowerCase() == HttpHeaders.authorizationHeader) {
+          return;
+        }
+        request.headers.set(name, value);
+      });
       request.headers.set('x-app-id', BackendApi.appId);
       final response = await request.close().timeout(backendRequestTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return null;
       }
-      final bytes = await consolidateHttpClientResponseBytes(response);
+      // Body wait is bounded too: a stalled stream used to hang the
+      // tile download forever with no error and no retry.
+      final bytes = await consolidateHttpClientResponseBytes(response)
+          .timeout(backendRequestTimeout);
       if (bytes.isEmpty) return null;
       final tmp = File('${file.path}.tmp');
       await tmp.writeAsBytes(bytes, flush: true);
@@ -132,11 +146,21 @@ class GiftMediaCache {
         if (result == null && !fullSize) {
           // 256px thumb (~30KB) instead of the ~2MB tile PNG, so the
           // gift box never sits blank on first open (2026-12-14).
+          // One retry: a single dropped download must not leave the
+          // tile blank until the box is reopened.
           result = await _download(
             backend.giftThumbUrl(trimmed),
             file,
             headers: backend.fileHeaders,
           );
+          if (result == null) {
+            await Future<void>.delayed(const Duration(milliseconds: 600));
+            result = await _download(
+              backend.giftThumbUrl(trimmed),
+              file,
+              headers: backend.fileHeaders,
+            );
+          }
         }
         result ??= await _download(
           backend.fileUrl(trimmed),
