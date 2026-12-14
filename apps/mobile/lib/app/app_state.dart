@@ -225,6 +225,10 @@ class AppState extends ChangeNotifier {
 
   final BackendApi backend = const BackendApi();
 
+  /// In-flight room-list refresh (2026-12-14): overlapping refreshes
+  /// share one request instead of stacking slow list calls.
+  Future<void>? _roomsInFlight;
+
   /// DP/naam/settings ka permanent phone cache (app delete tak).
   final DisplayCache displayCache = DisplayCache();
 
@@ -940,24 +944,52 @@ class AppState extends ChangeNotifier {
       }
     }
 
-    // Keep requests sequential to avoid a startup burst against the Worker.
-    await loadOptional('wallet', () => refreshWallet(notify: false));
-    await loadOptional('weekly sign-in', () => refreshWeeklySignIn(notify: false));
-    await loadOptional('VIP', () => refreshVip(notify: false));
-    await loadOptional('ID level', () => refreshIdLevel(notify: false));
-    await loadOptional('cosmetics', () => refreshCosmetics(notify: false));
-    await loadOptional('rooms', () async {
-      final remoteRooms = await backend.listRooms();
-      if (remoteRooms != null) {
-        await _replaceRoomsFromRemote(remoteRooms);
-      }
-    });
-    await loadOptional('inbox', () => refreshInbox(notify: false));
-    await loadOptional('call settings', () => refreshCallSettings(notify: false));
+    // Rooms + wallet first, in parallel (2026-12-14 room-open fix):
+    // the room list must not wait behind five sequential calls --
+    // Mine/Party showed stale rooms and Create felt dead. Same
+    // request count, no extra backend load.
+    await Future.wait<void>([
+      loadOptional('wallet', () => refreshWallet(notify: false)),
+      loadOptional('rooms', () async {
+        final remoteRooms = await backend.listRooms();
+        if (remoteRooms != null) {
+          await _replaceRoomsFromRemote(remoteRooms);
+        }
+      }),
+    ]);
+    notifyListeners();
+    await Future.wait<void>([
+      loadOptional('weekly sign-in', () => refreshWeeklySignIn(notify: false)),
+      loadOptional('VIP', () => refreshVip(notify: false)),
+      loadOptional('ID level', () => refreshIdLevel(notify: false)),
+      loadOptional('cosmetics', () => refreshCosmetics(notify: false)),
+      loadOptional('inbox', () => refreshInbox(notify: false)),
+      loadOptional('call settings', () => refreshCallSettings(notify: false)),
+    ]);
+    notifyListeners();
   }
 
   Future<void> refreshRooms({bool notify = true}) async {
-    if (!backendConnected) return;
+    // Permanent room-open fix (2026-12-14): no backendConnected gate
+    // (one slow poll flips it false and rooms then never refresh --
+    // the same stuck-flag bug fixed in the other app) and overlapping
+    // refreshes share one in-flight request.
+    final running = _roomsInFlight;
+    if (running != null) {
+      await running;
+      if (notify) notifyListeners();
+      return;
+    }
+    final future = _refreshRoomsOnce(notify: notify);
+    _roomsInFlight = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_roomsInFlight, future)) _roomsInFlight = null;
+    }
+  }
+
+  Future<void> _refreshRoomsOnce({bool notify = true}) async {
     final remoteRooms = await backend.listRooms();
     // Preserve the last successful list when the API fails or sends an
     // invalid payload. Only a valid rooms array (including a true empty
@@ -2036,9 +2068,9 @@ class AppState extends ChangeNotifier {
     final cleanName = name.trim().isEmpty ? 'New Room' : name.trim();
     final allowedSeats =
         seatCount.clamp(8, VipPolicy.maxRoomSeats(vipLevel)).toInt();
-    if (!backendConnected) {
-      throw StateError('Server connection is required to create a room.');
-    }
+    // No backendConnected gate (2026-12-14): one slow poll flips the
+    // flag false and the create POST then never reaches the server --
+    // sheet closed, no room. Always try; the server answer maps below.
     final result = await backend.createRoomResult(
       ownerUserId: userId,
       ownerName: displayName,

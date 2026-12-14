@@ -186,6 +186,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   // never mistaken for a kick.
   final RoomKickTracker _kickTracker = RoomKickTracker();
   bool _leavingRoom = false;
+
+  /// True only after the join POST succeeds (2026-12-14 room-open
+  /// fix): room loaders and the members poll wait for membership
+  /// instead of spraying membership errors before the row exists --
+  /// two such failures used to trip the kick tracker and throw the
+  /// user out of a room that was still opening.
+  bool _roomJoined = false;
   // A removal confirmation is already running (kick-status + maybe a
   // silent re-join): the 6s poll keeps firing while it runs, so a
   // second confirmation must not start on top of it.
@@ -480,12 +487,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     unawaited(_connectVoice());
     unawaited(_loadRoomFollow());
     unawaited(_loadBlockedUserIds());
-    unawaited(_loadRoomMembers());
-    unawaited(_loadRoomSettings());
-    unawaited(_loadRoomControls());
-    unawaited(_loadRoomGiftRanking());
-    unawaited(_loadRoomMessages());
-    unawaited(_loadRoomGiftEvents());
+    // Room loaders fire from _connectVoice after the join succeeds
+    // (2026-12-14): firing them here, in parallel with the join,
+    // sprayed membership errors and slowed entry.
 
     // Live (Mr. Wrong, 2026-12-05): room messages, chat clear, member
     // join/leave (entry effect), DP, name, frame, bubble — jo jo live ho
@@ -536,7 +540,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       userId.isNotEmpty && _blockedUserIds.contains(userId);
 
   Future<void> _loadRoomMembers() async {
-    if (!widget.state.backendConnected) return;
+    if (!_roomJoined || _leavingRoom || !widget.state.backendConnected) {
+      return;
+    }
     final rows = await widget.state.backend.roomMembersOrNull(
       roomId: widget.room.id,
     );
@@ -1523,11 +1529,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   Future<bool> _ensureLegalAgreement() async {
     final consentKey = '${widget.state.userId}:$_legalVersion';
     if (_acceptedLegalInSession.contains(consentKey)) return true;
+    // Permanent room-open fix (2026-12-14): consent accepted once is
+    // cached on the phone, so entering a room never waits on a consent
+    // round-trip again (it blocked the join on every app restart).
+    // A terms-version bump changes the key and asks again.
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('legal_consent.$consentKey') == true) {
+      _acceptedLegalInSession.add(consentKey);
+      return true;
+    }
     if (widget.state.backendConnected &&
         await widget.state.backend.legalConsentAccepted(
           version: _legalVersion,
         )) {
       _acceptedLegalInSession.add(consentKey);
+      unawaited(prefs.setBool('legal_consent.$consentKey', true));
       return true;
     }
     if (!mounted) return false;
@@ -1645,6 +1661,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       version: _legalVersion,
     );
     _acceptedLegalInSession.add(consentKey);
+    unawaited(prefs.setBool('legal_consent.$consentKey', true));
     if (!saved && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -3360,14 +3377,37 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     return granted;
   }
 
+  bool _isTransientJoinError(Map<String, dynamic>? result) {
+    if (result == null) return true;
+    final error = result['error'];
+    if (error is! String) return false;
+    return error == 'session_policy_check_failed' ||
+        error.startsWith('D1_ERROR') ||
+        error.contains('overloaded') ||
+        error.contains('D1 DB is overloaded');
+  }
+
   Future<void> _connectVoice() async {
     if (!await _ensureLegalAgreement()) return;
     if (widget.state.backendConnected) {
-      Map<String, dynamic>? joined = await widget.state.backend.joinRoomResult(
-        roomId: widget.room.id,
-        userId: widget.state.userId,
-        displayName: widget.state.displayName,
-      );
+      // Permanent room-open fix (2026-12-14): a transient join failure
+      // (timeout / server overload) used to exit the room at once as
+      // "unavailable" -- the room simply did not open. Retry those a
+      // few times with growing backoff; definitive errors (blocked,
+      // password, not found) are never retried.
+      Map<String, dynamic>? joined;
+      const backoff = [800, 1200, 1800];
+      for (var attempt = 0; attempt < 4; attempt++) {
+        joined = await widget.state.backend.joinRoomResult(
+          roomId: widget.room.id,
+          userId: widget.state.userId,
+          displayName: widget.state.displayName,
+        );
+        if (!_isTransientJoinError(joined) || !mounted) break;
+        if (attempt < 3) {
+          await Future.delayed(Duration(milliseconds: backoff[attempt]));
+        }
+      }
       var invalidPassword = false;
       while (mounted &&
           joined?['ok'] != true &&
@@ -3407,6 +3447,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         }
         return;
       }
+      // Membership row exists now: open the room loaders (they were
+      // gated on this flag) and fire the first load of each area.
+      _roomJoined = true;
+      unawaited(_loadRoomMembers());
+      unawaited(_loadRoomControls());
+      unawaited(_loadRoomGiftRanking());
+      unawaited(_loadRoomMessages());
+      unawaited(_loadRoomGiftEvents());
       await _loadRoomSettings();
       unawaited(widget.state.refreshIdLevel(notify: false));
     }

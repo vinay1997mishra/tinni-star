@@ -127,7 +127,12 @@ class BackendApi {
     String? authToken,
     bool returnErrorBody = false,
     String? idempotencyKey,
+    Duration? timeout,
   }) async {
+    // Callers on the room-entry path pass a tighter bound so a
+    // stalled request fails fast instead of holding the room open
+    // wait for the full shared timeout (2026-12-14).
+    final effectiveTimeout = timeout ?? backendRequestTimeout;
     body = withIdempotency(method, path, body, idempotencyKey: idempotencyKey);
     if (!configured) return null;
     // Transport failures return null instead of throwing (full-app
@@ -145,10 +150,10 @@ class BackendApi {
     try {
       final uri = Uri.parse('$origin$path');
       final request = switch (method) {
-        'GET' => await client.getUrl(uri).timeout(backendRequestTimeout),
-        'POST' => await client.postUrl(uri).timeout(backendRequestTimeout),
-        'PUT' => await client.putUrl(uri).timeout(backendRequestTimeout),
-        _ => await client.openUrl(method, uri).timeout(backendRequestTimeout),
+        'GET' => await client.getUrl(uri).timeout(effectiveTimeout),
+        'POST' => await client.postUrl(uri).timeout(effectiveTimeout),
+        'PUT' => await client.putUrl(uri).timeout(effectiveTimeout),
+        _ => await client.openUrl(method, uri).timeout(effectiveTimeout),
       };
       // Never follow redirects (2026-12-10): an unmatched /api/* used to
       // 302 to the /login HTML page, and HttpClient followed it, so _json
@@ -178,12 +183,12 @@ class BackendApi {
         request.headers.contentType = ContentType.json;
         request.write(jsonEncode(body));
       }
-      final response = await request.close().timeout(backendRequestTimeout);
+      final response = await request.close().timeout(effectiveTimeout);
       onConnectivityChanged?.call(true);
       final text = await response
           .transform(utf8.decoder)
           .join()
-          .timeout(backendRequestTimeout);
+          .timeout(effectiveTimeout);
       if (text.trim().isEmpty) {
         if (response.statusCode >= 200 && response.statusCode < 300) {
           lastError = null;
@@ -217,7 +222,7 @@ class BackendApi {
       lastError = 'timeout';
       debugPrint(
         'Tinni Star API $method $path timed out after '
-        '${backendRequestTimeout.inSeconds}s',
+        '${effectiveTimeout.inSeconds}s',
       );
       return null;
     } on SocketException catch (error) {
@@ -828,6 +833,8 @@ class BackendApi {
     final value = await _json(
       'GET',
       '/api/legal/consent?version=${Uri.encodeQueryComponent(version)}',
+      // Room entry waits on this: bound it tight (2026-12-14).
+      timeout: const Duration(seconds: 4),
     );
     return value?['accepted'] == true;
   }
@@ -842,7 +849,13 @@ class BackendApi {
   }
 
   Future<List<Map<String, dynamic>>?> listRooms() async {
-    final value = await _json('GET', '/api/rooms');
+    // Bounded (2026-12-14): a stalled list must fail fast and keep
+    // the cached rooms, never hold room entry for the full 15s.
+    final value = await _json(
+      'GET',
+      '/api/rooms',
+      timeout: const Duration(seconds: 8),
+    );
     // A failed request or malformed response is not an empty room list.
     // Return null so AppState can retain the last known rooms instead of
     // clearing Mine while the API is temporarily unavailable.
@@ -906,6 +919,9 @@ class BackendApi {
     'POST',
     '/api/rooms/$roomId/join',
     returnErrorBody: true,
+    // Room entry waits on the join: bound it (2026-12-14) so a
+    // stalled join retries instead of hanging the room shell.
+    timeout: const Duration(seconds: 6),
     body: <String, dynamic>{
       'user_id': userId,
       'display_name': displayName,
