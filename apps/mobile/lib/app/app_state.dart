@@ -840,6 +840,7 @@ class AppState extends ChangeNotifier {
         user['public_id']?.toString().trim() ??
         '';
     if (incomingId.isNotEmpty) userId = incomingId;
+    BackendApi.userId = userId;
     final incomingPublicId = user['public_id']?.toString().trim() ?? '';
     if ((incomingPublicId.length == 7 || incomingPublicId.length == 8) &&
         int.tryParse(incomingPublicId) != null &&
@@ -1121,6 +1122,7 @@ class AppState extends ChangeNotifier {
     await _clearPersistedSession();
     sessionToken = null;
     BackendApi.sessionToken = null;
+    BackendApi.userId = null;
     authProvider = null;
     backendConnected = false;
     isAuthenticated = false;

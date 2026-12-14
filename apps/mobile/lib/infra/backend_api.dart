@@ -53,6 +53,12 @@ class BackendApi {
   static String? sessionToken;
   static String? deviceKey;
 
+  /// Signed-in user id (AppState set karta hai). Games wale legacy
+  /// route X-User-Id mangte hain; bina iske Aviator/Greedy round
+  /// 401 par atka rehta tha (Connecting...). Bearer token saath
+  /// jaata hi hai, server valid token par id token se hi leta hai.
+  static String? userId;
+
   /// Fired whenever the transport proves the server reachable (true) or
   /// unreachable (false). AppState subscribes so `backendConnected`
   /// flips the moment the network drops mid-session, instead of only
@@ -108,6 +114,8 @@ class BackendApi {
     }
     final device = deviceKey?.trim() ?? '';
     if (device.isNotEmpty) headers['x-device-id'] = device;
+    final uid = userId?.trim() ?? '';
+    if (uid.isNotEmpty) headers['x-user-id'] = uid;
     headers['x-app-id'] = appId;
     return headers;
   }
@@ -157,6 +165,8 @@ class BackendApi {
       request.headers.set('x-app-id', appId);
       final device = deviceKey?.trim() ?? '';
       if (device.isNotEmpty) request.headers.set('x-device-id', device);
+      final uid = userId?.trim() ?? '';
+      if (uid.isNotEmpty) request.headers.set('x-user-id', uid);
       final bearer = authToken ?? sessionToken;
       if (bearer != null && bearer.trim().isNotEmpty) {
         request.headers.set(

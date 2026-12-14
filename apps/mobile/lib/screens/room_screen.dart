@@ -2072,19 +2072,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
-  String _compactCharm(int value) {
-    if (value >= 1000000000) {
-      return '${(value / 1000000000).toStringAsFixed(1)}B';
-    }
-    if (value >= 1000000) {
-      return '${(value / 1000000).toStringAsFixed(1)}M';
-    }
-    if (value >= 1000) {
-      return '${(value / 1000).toStringAsFixed(1)}k';
-    }
-    return value.toString();
-  }
-
   /// Records charm for a gift receiver while the Charm counter is ON.
   /// Charm = the gift's counted value (1 coin = 1 charm). A Lucky gift
   /// arrives already counted at 20% by the server (social_value_coins);
@@ -14319,41 +14306,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                       color: TinniPalette.cream,
                                     ),
                                   ),
-                                // Heart count pill under the seat name
-                                // (reference screenshot): always shown,
-                                // count comes from the charm counter.
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                    vertical: 1,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: .35),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.favorite_rounded,
-                                        size: compactSeats ? 8 : 10,
-                                        color: const Color(0xFFFF6FA5),
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Text(
-                                        _compactCharm(
-                                          charmCountsByUserId[seatUserId] ?? 0,
-                                        ),
-                                        maxLines: 1,
-                                        style: TextStyle(
-                                          fontSize: compactSeats ? 8 : 10,
-                                          color: Colors.white70,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                                // Seat ke neeche sirf naam — heart
+                                // count pill nahi (2026-12-14).
                                 if (mine &&
                                     widget.state.hasVipPrivilege('mic_chair'))
                                   const Icon(
