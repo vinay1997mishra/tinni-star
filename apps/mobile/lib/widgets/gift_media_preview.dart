@@ -17,6 +17,7 @@ class GiftMediaPreview extends StatefulWidget {
     this.glbKey = '',
     this.localAsset = '',
     this.fit = BoxFit.cover,
+    this.fullSize = false,
   });
 
   final BackendApi backend;
@@ -27,6 +28,9 @@ class GiftMediaPreview extends StatefulWidget {
   // a gift never shows a blank tile when its catalog call fails.
   final String localAsset;
   final BoxFit fit;
+  // Big seat effect keeps the full-size art; small tiles use the
+  // 256px thumb so the gift box never sits blank (2026-12-14).
+  final bool fullSize;
 
   @override
   State<GiftMediaPreview> createState() => _GiftMediaPreviewState();
@@ -64,7 +68,8 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
   Future<void> _loadCachedImage() async {
     final key = widget.assetKey.trim();
     if (key.isEmpty) return;
-    final file = await GiftMediaCache.instance.fileFor(widget.backend, key);
+    final file = await GiftMediaCache.instance
+        .fileFor(widget.backend, key, fullSize: widget.fullSize);
     if (!mounted || widget.assetKey.trim() != key) return;
     setState(() => _cachedImageFile = file);
   }

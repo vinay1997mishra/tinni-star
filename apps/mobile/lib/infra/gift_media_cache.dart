@@ -115,30 +115,40 @@ class GiftMediaCache {
   /// Cached file for [key], downloading it first if missing. Null when the
   /// key is empty or the download fails — the caller shows the emoji
   /// fallback in that case, never a spinner.
-  Future<File?> fileFor(BackendApi backend, String key) {
+  Future<File?> fileFor(BackendApi backend, String key,
+      {bool fullSize = false}) {
     final trimmed = key.trim();
     if (trimmed.isEmpty) return Future<File?>.value(null);
-    final known = _knownFiles['k:$trimmed'];
+    final cacheKey = fullSize ? 'kf:$trimmed' : 'k:$trimmed';
+    final known = _knownFiles[cacheKey];
     if (known != null) return Future<File?>.value(known);
     // Coalesce: many tiles asking for the same file share one download.
-    return _inFlight.putIfAbsent('k:$trimmed', () async {
+    return _inFlight.putIfAbsent(cacheKey, () async {
       try {
         final dir = await _giftMediaDir();
-        final file = File('${dir.path}/${fileNameForKey(trimmed)}');
-        final cached = await _validFile(file);
-        final result =
-            cached ??
-            await _download(
-              backend.fileUrl(trimmed),
-              file,
-              headers: backend.fileHeaders,
-            );
-        if (result != null) _knownFiles['k:$trimmed'] = result;
+        final file = File(
+            '${dir.path}/${fileNameForKey(trimmed)}${fullSize ? '' : '.thumb.webp'}');
+        var result = await _validFile(file);
+        if (result == null && !fullSize) {
+          // 256px thumb (~30KB) instead of the ~2MB tile PNG, so the
+          // gift box never sits blank on first open (2026-12-14).
+          result = await _download(
+            backend.giftThumbUrl(trimmed),
+            file,
+            headers: backend.fileHeaders,
+          );
+        }
+        result ??= await _download(
+          backend.fileUrl(trimmed),
+          file,
+          headers: backend.fileHeaders,
+        );
+        if (result != null) _knownFiles[cacheKey] = result;
         return result;
       } catch (_) {
         return null;
       } finally {
-        _inFlight.remove('k:$trimmed');
+        _inFlight.remove(cacheKey);
       }
     });
   }

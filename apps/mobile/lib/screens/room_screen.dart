@@ -9983,6 +9983,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                             backend: widget.state.backend,
                             videoKey: videoKey,
                             assetKey: assetKey,
+                            fullSize: true,
                             glbKey: glbKey,
                             fit: BoxFit.contain,
                           ),
