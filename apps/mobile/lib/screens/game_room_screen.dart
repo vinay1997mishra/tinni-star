@@ -699,6 +699,12 @@ class _SharedGameRoomScreenState extends State<SharedGameRoomScreen> {
                 onTap: () => Navigator.pop(sheetContext, 'megawheel'),
               ),
               ListTile(
+                key: const Key('game-room-play-dragontiger'),
+                leading: const Text('🐉', style: TextStyle(fontSize: 30)),
+                title: const Text('Dragon Tiger'),
+                onTap: () => Navigator.pop(sheetContext, 'dragontiger'),
+              ),
+              ListTile(
                 key: const Key('game-room-play-ludo'),
                 leading: const Text('🎲', style: TextStyle(fontSize: 30)),
                 title: const Text('Ludo'),
@@ -758,6 +764,16 @@ class _SharedGameRoomScreenState extends State<SharedGameRoomScreen> {
         MaterialPageRoute<void>(
           builder: (_) =>
               H5WebViewScreen(page: H5Page.megaWheel, state: widget.state),
+        ),
+      );
+      return;
+    }
+    if (selection == 'dragontiger') {
+      await NavGuard.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              H5WebViewScreen(page: H5Page.dragonTiger, state: widget.state),
         ),
       );
       return;

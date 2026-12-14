@@ -814,6 +814,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       await LiveSocket.instance.disconnect('game:lucky777');
     } else if (page == H5Page.megaWheel) {
       await LiveSocket.instance.disconnect('game:megawheel');
+    } else if (page == H5Page.dragonTiger) {
+      await LiveSocket.instance.disconnect('game:dragontiger');
     }
   }
 
@@ -8027,6 +8029,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           onAviator: () => Navigator.pop(context, 'aviator'),
           onLucky777: () => Navigator.pop(context, 'lucky777'),
           onMegaWheel: () => Navigator.pop(context, 'megawheel'),
+          onDragonTiger: () => Navigator.pop(context, 'dragontiger'),
           onOpenRoom: (roomId) =>
               Navigator.pop(context, 'open-room:$roomId'),
           onToggleMic: _toggleMic,
@@ -8104,6 +8107,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           _overlayGameTop = null;
         });
         unawaited(_connectGameLive('megawheel'));
+      }
+    } else if (selection == 'dragontiger') {
+      if (mounted) {
+        setState(() {
+          _overlayGamePage = H5Page.dragonTiger;
+          _overlayGameTop = null;
+        });
+        unawaited(_connectGameLive('dragontiger'));
       }
     }
   }

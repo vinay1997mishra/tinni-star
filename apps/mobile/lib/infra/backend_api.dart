@@ -20,7 +20,7 @@ class BackendApi {
     r'(gifts/send|/bet|purchase|claim|red-envelope|lucky-pouch|'
     r'weekly-signin|daily-reward|withdraw|exchange|convert|transfer|'
     r'family/wallet/send|play/verify|lucky-game/[^/]+/join|cashout|'
-    r'lucky777/spin|megawheel/spin)',
+    r'lucky777/spin|megawheel/spin|dragontiger/deal)',
   );
 
   static bool isMoneyPath(String path) => _moneyPath.hasMatch(path);
@@ -2222,6 +2222,32 @@ class BackendApi {
     '/api/games/megawheel/spin',
     returnErrorBody: true,
     body: <String, dynamic>{'amount': amount, 'request_id': requestId},
+  );
+
+  /// Dragon Tiger (2026-12-14): Dragon vs Tiger card deal, bet
+  /// coins se (Tinni 200 se start, amounts backend config se).
+  /// H5 page bridge se ye calls karta hai; deal request_id se
+  /// hota hai taaki retry par double deal/charge na ho. Backend
+  /// reply as-is H5 ko jata hai.
+  Future<Map<String, dynamic>?> dragonTigerState() =>
+      _json('GET', '/api/games/dragontiger/state', returnErrorBody: true);
+
+  Future<Map<String, dynamic>?> dragonTigerMyDeals() =>
+      _json('GET', '/api/games/dragontiger/my-deals', returnErrorBody: true);
+
+  Future<Map<String, dynamic>?> dragonTigerDeal({
+    required int amount,
+    required String choice,
+    required String requestId,
+  }) => _json(
+    'POST',
+    '/api/games/dragontiger/deal',
+    returnErrorBody: true,
+    body: <String, dynamic>{
+      'amount': amount,
+      'choice': choice,
+      'request_id': requestId,
+    },
   );
 
   Future<List<Map<String, dynamic>>> roomMembers({
