@@ -6326,6 +6326,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     _lastLocalUnmuteAt = DateTime.now();
     unawaited(_publishMicInstant());
     if (!widget.state.backendConnected) return true;
+    // Seat move: server pehle leave maangta hai — UI optimistic nayi
+    // seat par rehti hai, leave+take peeche sequence me hota hai.
+    if (previousSeat != null && previousSeat != seat) {
+      await widget.state.backend.setSeat(
+        roomId: widget.room.id,
+        userId: widget.state.userId,
+        seatIndex: null,
+        micMuted: true,
+      );
+    }
     final result = await widget.state.backend.setSeatResult(
       roomId: widget.room.id,
       userId: widget.state.userId,
