@@ -10,7 +10,7 @@ on:
       api_origin:
         description: "Tinni Star Worker public origin"
         required: false
-        default: "https://tinni-star-api.tinnistarchat.workers.dev"
+        default: "https://tinni-api-iooovy5e7q-uc.a.run.app"
         type: string
 
 permissions:
