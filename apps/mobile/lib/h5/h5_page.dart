@@ -29,6 +29,7 @@ enum H5Page {
   aviator,
   lucky777,
   megaWheel,
+  dragonTiger,
   rocketFly,
   partyBanners,
   roomEventsBanners,
@@ -93,7 +94,8 @@ class H5Urls {
       H5Page.greedyGirl ||
       H5Page.girlsParty ||
       H5Page.lucky777 ||
-      H5Page.megaWheel => true,
+      H5Page.megaWheel ||
+      H5Page.dragonTiger => true,
       _ => false,
     };
   }
@@ -157,6 +159,10 @@ class H5Urls {
       // copy tinni/ prefix par, direct-GCS + ?app=tinni forced.
       // Tinni bet 200 se start (amounts H5/backend config se).
       H5Page.megaWheel => 'tinni/megawheel.html',
+      // Dragon Tiger (2026-12-14): Mega Wheel jaisi Tinni ki apni
+      // copy tinni/ prefix par, direct-GCS + ?app=tinni forced.
+      // Tinni bet 200 se start (amounts H5/backend config se).
+      H5Page.dragonTiger => 'tinni/dragontiger.html',
       H5Page.rocketFly => 'rocket-fly.html',
       H5Page.partyBanners => 'party-banners.html',
       H5Page.roomEventsBanners => 'room-events-banners.html',
@@ -201,6 +207,7 @@ class H5Urls {
       H5Page.aviator => '/aviator.html',
       H5Page.lucky777 => '/tinni/lucky777.html',
       H5Page.megaWheel => '/tinni/megawheel.html',
+      H5Page.dragonTiger => '/tinni/dragontiger.html',
       H5Page.rocketFly => '/rocket-fly.html',
       H5Page.partyBanners => '/party-banners.html',
       H5Page.cp => '/cp.html',
@@ -248,6 +255,7 @@ class H5Urls {
       H5Page.aviator => 'Aviator',
       H5Page.lucky777 => 'Lucky 777',
       H5Page.megaWheel => 'Mega Wheel',
+      H5Page.dragonTiger => 'Dragon Tiger',
       H5Page.rocketFly => 'Rocket',
       H5Page.partyBanners => 'Party',
       H5Page.roomEventsBanners => 'Events',
@@ -489,7 +497,8 @@ class H5WebViewState extends State<H5WebView> {
             widget.page == H5Page.greedyGirl ||
             widget.page == H5Page.aviator ||
             widget.page == H5Page.lucky777 ||
-            widget.page == H5Page.megaWheel) &&
+            widget.page == H5Page.megaWheel ||
+            widget.page == H5Page.dragonTiger) &&
         widget.state != null) {
       final platformController = controller.platform;
       if (platformController is AndroidWebViewController) {
@@ -685,7 +694,8 @@ class H5WebViewState extends State<H5WebView> {
       controller.loadRequest(url);
       return;
     }
-    // Aviator (2026-12-13) + Lucky 777 / Mega Wheel (2026-12-14,
+    // Aviator (2026-12-13) + Lucky 777 / Mega Wheel / Dragon
+    // Tiger (2026-12-14,
     // tinni/ prefix wali copy): direct GCS load, bridge driven
     // like Greedy Girl — ?app= forced, token URL me nahi, saara
     // data window.a bridge se aata hai.
@@ -693,7 +703,8 @@ class H5WebViewState extends State<H5WebView> {
         widget.page == H5Page.greedyGirl ||
         widget.page == H5Page.girlsParty ||
         widget.page == H5Page.lucky777 ||
-        widget.page == H5Page.megaWheel) {
+        widget.page == H5Page.megaWheel ||
+        widget.page == H5Page.dragonTiger) {
       final Uri baseUri = Uri.parse(H5Urls.urlFor(widget.page));
       final Uri url = baseUri.replace(
         queryParameters: H5Urls.forcedQuery(
@@ -1008,7 +1019,15 @@ class H5WebViewState extends State<H5WebView> {
     final bool aviator = widget.page == H5Page.aviator;
     final bool lucky = widget.page == H5Page.lucky777;
     final bool megaWheel = widget.page == H5Page.megaWheel;
-    if (!girls && !greedy && !aviator && !lucky && !megaWheel) return;
+    final bool dragonTiger = widget.page == H5Page.dragonTiger;
+    if (!girls &&
+        !greedy &&
+        !aviator &&
+        !lucky &&
+        !megaWheel &&
+        !dragonTiger) {
+      return;
+    }
     // Lucky 777 / Mega Wheel ke apne actions sirf unhi pages par,
     // aur un pages par dusre games ke actions nahi chalenge (galat
     // game ka backend call kabhi nahi jayega). Dono ke action naam
@@ -1021,10 +1040,24 @@ class H5WebViewState extends State<H5WebView> {
       'open_recharge',
     };
     final bool spinGame = lucky || megaWheel;
-    // balance sab games ka shared action hai; baaki spin actions
-    // sirf spin-game pages par, un pages par sirf wahi.
+    // Dragon Tiger ke apne actions sirf usi page par; spin
+    // actions wahan nahi, deal actions spin pages par nahi.
+    const Set<String> dealActions = <String>{
+      'balance',
+      'state',
+      'deal',
+      'my_deals',
+      'open_recharge',
+    };
+    // balance sab games ka shared action hai; baaki spin/deal
+    // actions sirf apni page par, un pages par sirf wahi.
     if ((spinGame && !spinActions.contains(action)) ||
-        (!spinGame && action != 'balance' && spinActions.contains(action))) {
+        (dragonTiger && !dealActions.contains(action)) ||
+        (!spinGame &&
+            !dragonTiger &&
+            action != 'balance' &&
+            (spinActions.contains(action) ||
+                dealActions.contains(action)))) {
       _gameResult(<String, dynamic>{
         'req': req,
         'ok': false,
@@ -1191,7 +1224,9 @@ class H5WebViewState extends State<H5WebView> {
         case 'state':
           // Backend reply as-is H5 ko jata hai (koi field badla
           // ya joda nahi jata).
-          result = megaWheel
+          result = dragonTiger
+              ? await state.backend.dragonTigerState()
+              : megaWheel
               ? await state.backend.megaWheelState()
               : await state.backend.lucky777State();
           break;
@@ -1224,6 +1259,41 @@ class H5WebViewState extends State<H5WebView> {
           if (result?['ok'] == true) {
             // App ka wallet live rakho; H5 ko backend reply
             // as-is hi jayega, usme kuch overwrite nahi hota.
+            final serverCoins = int.tryParse(
+              (result?['coins'] ?? result?['balance'] ?? '').toString(),
+            );
+            if (serverCoins != null) {
+              state.setCoinBalance(serverCoins);
+            }
+            unawaited(state.refreshWallet(notify: false));
+          }
+          break;
+        case 'my_deals':
+          result = await state.backend.dragonTigerMyDeals();
+          break;
+        case 'deal':
+          final int? dealAmount = int.tryParse(
+            (msg['amount'] ?? '').toString(),
+          );
+          final String dealChoice = (msg['choice'] ?? '').toString().trim();
+          final String dealRequestId = (msg['request_id'] ?? '').toString();
+          // Tinni bet 200 se start — app bhi min 200 validate
+          // karta hai, backend/H5 amounts bhi wahi se.
+          if (dealAmount == null ||
+              dealAmount < 200 ||
+              dealChoice.isEmpty ||
+              dealChoice.length > 20 ||
+              dealRequestId.isEmpty ||
+              dealRequestId.length > 80) {
+            result = <String, dynamic>{'ok': false, 'error': 'invalid_deal'};
+            break;
+          }
+          result = await state.backend.dragonTigerDeal(
+            amount: dealAmount,
+            choice: dealChoice,
+            requestId: dealRequestId,
+          );
+          if (result?['ok'] == true) {
             final serverCoins = int.tryParse(
               (result?['coins'] ?? result?['balance'] ?? '').toString(),
             );
