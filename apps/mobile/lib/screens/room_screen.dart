@@ -6321,6 +6321,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         };
       });
     }
+    // Unmute grace: members poll ka purana mic_muted=1 turant mic
+    // band na kare (2026-12-14 voice turant fix).
+    _lastLocalUnmuteAt = DateTime.now();
     unawaited(_publishMicInstant());
     if (!widget.state.backendConnected) return true;
     final result = await widget.state.backend.setSeatResult(
