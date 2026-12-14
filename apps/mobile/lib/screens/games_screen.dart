@@ -5,7 +5,6 @@ import '../app/app_state.dart';
 import '../h5/h5_page.dart';
 import '../ui/tinni_style.dart';
 import 'fruit_party_screen.dart';
-import 'greedy_girl_screen.dart';
 import 'local_ludo_screen.dart';
 
 class GamesScreen extends StatefulWidget {
@@ -128,6 +127,19 @@ class _GamesScreenState extends State<GamesScreen> {
       MaterialPageRoute<void>(
         builder: (_) =>
             H5WebViewScreen(page: H5Page.aviator, state: widget.state),
+      ),
+    );
+  }
+
+  /// Greedy Girl (2026-12-14): naya red H5 design direct-GCS se;
+  /// purana native green food screen games list se nahi khulega.
+  /// Room ke andar onGreedyGirl overlay kholta hai (Aviator jaisa).
+  Future<void> _openGreedyGirl() async {
+    await NavGuard.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            H5WebViewScreen(page: H5Page.greedyGirl, state: widget.state),
       ),
     );
   }
@@ -326,12 +338,11 @@ class _GamesScreenState extends State<GamesScreen> {
                 style: TextStyle(fontWeight: FontWeight.w900),
               ),
               subtitle: const Text(
-                '30s rounds • food multipliers • server-settled results',
+                '30s rounds • 12/21/32/58 multipliers • server results',
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap:
-                  widget.onGreedyGirl ??
-                  () => showGreedyGirl(context, widget.state),
+                  widget.onGreedyGirl ?? _openGreedyGirl,
             ),
           ),
           const SizedBox(height: 10),
