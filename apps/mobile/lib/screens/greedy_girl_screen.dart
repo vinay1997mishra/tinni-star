@@ -106,7 +106,7 @@ class _GreedyGirlScreenState extends State<GreedyGirlScreen> {
         ? Map<String, dynamic>.from(game['config'] as Map)['bet_amounts']
         : null;
     if (raw is! List) {
-      return const <int>[1, 6, 60, 300, 600, 1250, 3000, 6250, 31250];
+      return const <int>[200, 500, 1000, 5000, 10000, 50000, 100000];
     }
     return raw
         .map((value) => int.tryParse(value.toString()) ?? 0)

@@ -1185,7 +1185,7 @@ class H5WebViewState extends State<H5WebView> {
             'skewer',
           ];
           final List<String> validKeys = girls ? girlKeys : foodKeys;
-          final int maxBet = girls ? 125000 : 31250;
+          final int maxBet = 100000;
           if (!validKeys.contains(key) ||
               amount == null ||
               amount <= 0 ||
