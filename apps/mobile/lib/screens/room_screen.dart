@@ -3399,6 +3399,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
 
   Future<void> _connectVoice() async {
     if (!await _ensureLegalAgreement()) return;
+    // Speed (2026-12-15): mic permission join ke SAATH parallel --
+    // pehle join+loaders ke baad serial chalta tha, voice late aati thi.
+    final voicePermissionFuture = _ensureRoomVoicePermission(request: true);
     if (widget.state.backendConnected) {
       // Permanent room-open fix (2026-12-14): a transient join failure
       // (timeout / server overload) used to exit the room at once as
@@ -3470,9 +3473,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       unawaited(widget.state.refreshIdLevel(notify: false));
     }
 
-    final voicePermissionGranted = await _ensureRoomVoicePermission(
-      request: true,
-    );
+    final voicePermissionGranted = await voicePermissionFuture;
     if (!voicePermissionGranted && mounted) {
       setState(() {
         voiceStatus = 'Listen-only • allow microphone for voice';
