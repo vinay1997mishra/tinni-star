@@ -88,7 +88,9 @@ class NavGuard {
   }) {
     if (!_canOpen(context)) return Future<T?>.value(null);
     _overlayDepth++;
-    final future = showModalBottomSheet<T>(
+    final Future<T?> future;
+    try {
+      future = showModalBottomSheet<T>(
       context: context,
       builder: builder,
       backgroundColor: backgroundColor,
@@ -107,6 +109,12 @@ class NavGuard {
       clipBehavior: clipBehavior,
       anchorPoint: anchorPoint,
     );
+    } catch (_) {
+      // Never let the overlay depth stick (2026-12-14): a stuck
+      // depth silently blocks every later open.
+      if (_overlayDepth > 0) _overlayDepth--;
+      rethrow;
+    }
     future.whenComplete(() {
       if (_overlayDepth > 0) _overlayDepth--;
     });
@@ -131,7 +139,9 @@ class NavGuard {
   }) {
     if (!_canOpen(context)) return Future<T?>.value(null);
     _overlayDepth++;
-    final future = showDialog<T>(
+    final Future<T?> future;
+    try {
+      future = showDialog<T>(
       context: context,
       builder: builder,
       barrierDismissible: barrierDismissible,
@@ -143,6 +153,12 @@ class NavGuard {
       anchorPoint: anchorPoint,
       traversalEdgeBehavior: traversalEdgeBehavior,
     );
+    } catch (_) {
+      // Never let the overlay depth stick (2026-12-14): a stuck
+      // depth silently blocks every later open.
+      if (_overlayDepth > 0) _overlayDepth--;
+      rethrow;
+    }
     future.whenComplete(() {
       if (_overlayDepth > 0) _overlayDepth--;
     });
@@ -174,7 +190,9 @@ class NavGuard {
   }) {
     if (!_canOpen(context)) return Future<DateTime?>.value(null);
     _overlayDepth++;
-    final future = showDatePicker(
+    final Future<DateTime?> future;
+    try {
+      future = showDatePicker(
       context: context,
       initialDate: initialDate,
       firstDate: firstDate,
@@ -194,6 +212,12 @@ class NavGuard {
       routeSettings: routeSettings,
       anchorPoint: anchorPoint,
     );
+    } catch (_) {
+      // Never let the overlay depth stick (2026-12-14): a stuck
+      // depth silently blocks every later open.
+      if (_overlayDepth > 0) _overlayDepth--;
+      rethrow;
+    }
     future.whenComplete(() {
       if (_overlayDepth > 0) _overlayDepth--;
     });
