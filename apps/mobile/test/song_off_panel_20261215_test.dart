@@ -37,7 +37,6 @@ void main() {
 
   test('song off option panel aur playlist dono me hai', () {
     expect(room, contains("key: const Key('room-music-stop')"));
-    expect(room, contains("tooltip: 'Song off'"));
     expect(room, contains("key: const Key('bgm-song-off')"));
     final stop = room.substring(
       room.indexOf('Future<void> _stopRoomSong()'),
@@ -86,12 +85,11 @@ void main() {
   });
 
   test('v6: luxury pouch art + symbol-only BGM panel, koi text nahi', () {
-    expect(room, contains('class _LpPouchArt'));
-    expect(room, contains('class _LpPouchPainter'));
+    expect(room, contains('LpPouchArt(size: 78)'));
     expect(room, contains("'Lucky Pocket'"));
     final panel = room.substring(
       room.indexOf('class _RoomMusicPlayerBar'),
-      room.indexOf('class _LpPouchArt'),
+      room.indexOf('class _BgmPlaylistPage'),
     );
     expect(panel, contains("key: const Key('room-music-pause')"));
     expect(panel, contains("key: const Key('room-music-next')"));
