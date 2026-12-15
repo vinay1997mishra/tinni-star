@@ -60,7 +60,7 @@ void main() {
   test('LP pouch events ke niche, touch par sirf Open, coins auto add', () {
     expect(room, contains("key: const Key('room-lp-pouch')"));
     expect(room, contains("key: const Key('room-lp-open')"));
-    expect(room, contains("'Open',"));
+    expect(room, contains("'OPEN',"));
     // Open screen ke beech me popup me aata hai.
     expect(room, contains('Future<void> _showLpOpenPopup()'));
     expect(room, contains('barrierDismissible: true'));
@@ -83,5 +83,25 @@ void main() {
     expect(room, contains('onPointerDown: (event)'));
     expect(room, contains('_musicBarKey'));
     expect(room, contains('box.size.contains(local)'));
+  });
+
+  test('v6: luxury pouch art + symbol-only BGM panel, koi text nahi', () {
+    expect(room, contains('class _LpPouchArt'));
+    expect(room, contains('class _LpPouchPainter'));
+    expect(room, contains("'Lucky Pocket'"));
+    final panel = room.substring(
+      room.indexOf('class _RoomMusicPlayerBar'),
+      room.indexOf('class _LpPouchArt'),
+    );
+    expect(panel, contains("key: const Key('room-music-pause')"));
+    expect(panel, contains("key: const Key('room-music-next')"));
+    expect(panel, contains("key: const Key('room-music-stop')"));
+    expect(panel, contains('Icons.pause_rounded'));
+    expect(panel, contains('Icons.skip_next_rounded'));
+    expect(panel, contains('Icons.stop_rounded'));
+    // Panel me koi text nahi: na naam, na slider, na label.
+    expect(panel.contains('Text('), isFalse);
+    expect(panel.contains('Slider('), isFalse);
+    expect(panel.contains('song.title'), isFalse);
   });
 }
