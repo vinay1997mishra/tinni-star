@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../core/nav_guard.dart';
 import 'lp_pouch_art.dart';
+import 'gift_jeevant.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -315,6 +316,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   String? activeGiftReceiverAvatarKey;
   int giftEffectSequence = 0;
   Timer? giftEffectTimer;
+  // Jeevant gift show (Mr. Wrong, 2026-12-17): parallel gift effects,
+  // each with its own counting strip; a second gift never overwrites
+  // the first. Capped at 4 so the phone stays smooth.
+  final List<Map<String, dynamic>> _jeevantEffects = [];
+  int _jeevantSeq = 0;
   // Gift ribbon banner (VIP gift banner, shown with the gift display):
   // tier image for the sender's VIP level with the VIP level BIG and
   // bold, sender -> receiver, and the gift name. Cleared on its own
@@ -10079,6 +10085,84 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         _giftEffectStartedAt != null &&
         now.difference(_giftEffectStartedAt!).inMilliseconds < 600 &&
         ids.any((id) => !activeGiftReceiverIds.contains(id));
+    // Jeevant: register a parallel effect with names/count/coins for
+    // the counting strip, rain and win orb. Same sender+gift+receiver
+    // within the combo window updates the same strip (xN grows);
+    // a different gift runs alongside, never queued or overwritten.
+    final jeevantCount =
+        int.tryParse(gift['count']?.toString() ?? '') ?? 1;
+    final jeevantCost =
+        int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0;
+    final jeevantUnit =
+        jeevantCount > 0 ? jeevantCost ~/ jeevantCount : jeevantCost;
+    final jeevantLucky =
+        (gift['gift_type']?.toString() ?? gift['type']?.toString() ?? '')
+            .toLowerCase()
+            .contains('lucky') ||
+        (int.tryParse(gift['lucky_multiplier']?.toString() ?? '') ?? 0) > 0;
+    final jeevantCoins =
+        jeevantLucky ? (jeevantCost * 20) ~/ 100 : jeevantCost;
+    String jeevantName(String? id, String fallback) {
+      if (id == null || id.isEmpty) return fallback;
+      if (id == widget.state.userId) return widget.state.displayName;
+      for (final m in roomMembers) {
+        if (m['user_id']?.toString() == id) {
+          return m['display_name']?.toString() ??
+              m['name']?.toString() ??
+              fallback;
+        }
+      }
+      return fallback;
+    }
+
+    final jeevantKey =
+        '${senderId ?? ''}:${gift['id']}:${ids.join(',')}';
+    final existing = _jeevantEffects
+        .where((e) => e['key'] == jeevantKey)
+        .firstOrNull;
+    if (existing != null) {
+      existing['count'] = (existing['count'] as int) + jeevantCount;
+      existing['coins'] = (existing['coins'] as int) + jeevantCoins;
+      existing['multiplier'] =
+          int.tryParse(gift['lucky_multiplier']?.toString() ?? '') ?? 0;
+      existing['win_coins'] =
+          int.tryParse(gift['lucky_win_coins']?.toString() ?? '') ?? 0;
+      existing['started'] = now;
+      (existing['timer'] as Timer?)?.cancel();
+      existing['timer'] = Timer(const Duration(milliseconds: 4200), () {
+        if (!mounted) return;
+        setState(() => _jeevantEffects.remove(existing));
+      });
+      setState(() {});
+    } else {
+      final entry = <String, dynamic>{
+        'key': jeevantKey,
+        'seq': ++_jeevantSeq,
+        'sender_name': gift['sender_name']?.toString() ??
+            jeevantName(senderId, 'User'),
+        'receiver_name': gift['receiver_name']?.toString() ??
+            jeevantName(ids.first, 'User'),
+        'gift_name': gift['name']?.toString() ?? 'Gift',
+        'count': jeevantCount,
+        'coins': jeevantCoins,
+        'unit': jeevantUnit,
+        'multiplier':
+            int.tryParse(gift['lucky_multiplier']?.toString() ?? '') ?? 0,
+        'win_coins':
+            int.tryParse(gift['lucky_win_coins']?.toString() ?? '') ?? 0,
+        'started': now,
+      };
+      entry['timer'] = Timer(const Duration(milliseconds: 4200), () {
+        if (!mounted) return;
+        setState(() => _jeevantEffects.remove(entry));
+      });
+      _jeevantEffects.add(entry);
+      while (_jeevantEffects.length > 4) {
+        final old = _jeevantEffects.removeAt(0);
+        (old['timer'] as Timer?)?.cancel();
+      }
+      setState(() {});
+    }
     giftEffectTimer?.cancel();
     if (sameBatch) {
       setState(() {
@@ -10206,6 +10290,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (winCoins <= 0) return;
     final multiplier =
         int.tryParse(event['lucky_multiplier']?.toString() ?? '') ?? 0;
+    // Jeevant: 1x-5x par bada banner/snackbar nahi, sirf counting strip
+    // + chat card. Top banner sirf bade win (5x se upar) par.
+    if (multiplier <= 5) return;
     // Top-of-room banner (Vinay, 2026-11-22): the Lucky win shows in
     // the same gift banner as the gift itself, not a separate banner.
     // The banner names the room ID and who received the gift (Vinay,
@@ -10218,9 +10305,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       key: 'lucky:${event['id']?.toString() ?? ''}',
       kind: TopBannerKind.lucky,
     );
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(luckyText)));
   }
 
   Widget _buildSeatGiftImpactEffect(double seatDiameter) {
@@ -10239,14 +10323,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // gifts below 20,000 coins get only 20% animation — a small pop,
     // no SVGA, static image only. Judged on the gift's UNIT price
     // (coin_cost / count), not the combo total.
-    final giftCostTotal =
-        int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0;
-    final giftCount = int.tryParse(gift['count']?.toString() ?? '') ?? 1;
-    final giftCost = giftCount > 0 ? giftCostTotal ~/ giftCount : giftCostTotal;
-    final fullAnimation = giftCost >= 20000 && svgaKey.isNotEmpty;
+    final fullAnimation = svgaKey.isNotEmpty; // jeevant: har gift bada, SVGA har price par
     // Big gifts (Mr. Wrong, 2026-12-08): total send value above
     // 200,000 coins displays BIG (2.0x) — Normal or Lucky, any type.
-    final isBigGift = giftCostTotal > 200000;
     // Dragon gifts (Vinay, 2026-11-22): BIG in the screen centre,
     // wings flapping for 2 seconds, then flying to the receiver's DP.
     final isDragon = _isDragonGift(gift);
@@ -10283,7 +10362,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           final scale = fullAnimation
               ? (isDragon ? 1.0 - flight * 0.8 : 1.0)
               : value < holdEnd
-              ? .8 + Curves.easeOutBack.transform(value / holdEnd) * .2
+              ? .35 + Curves.easeOutBack.transform((value / holdEnd).clamp(0.0, 1.0)) * .65
               : 1.0;
           final rise = math.sin(math.pi * flight) * seatDiameter * .42;
           final origin = _giftFlightOriginOffset(context);
@@ -10298,16 +10377,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 opacity: fade,
                 child: Container(
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: TinniPalette.brightGold,
-                      width: 1.2,
-                    ),
-                    boxShadow: const <BoxShadow>[
+                    decoration: const BoxDecoration(
+                    // Jeevant: gol border hata diya, gift apne design me bada.
+                    boxShadow: <BoxShadow>[
                       BoxShadow(
-                        color: Color(0x99FFD45A),
-                        blurRadius: 14,
+                        color: Color(0x66FFD45A),
+                        blurRadius: 26,
                         spreadRadius: 2,
                       ),
                     ],
@@ -10322,10 +10397,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           // (0.62 -> 0.744), plays once.
                           width: isDragon
                               ? MediaQuery.of(context).size.width * .85
-                              : seatDiameter * (isBigGift ? 1.488 : 0.744),
+                              : MediaQuery.of(context).size.width * .62,
                           height: isDragon
                               ? MediaQuery.of(context).size.width * .85
-                              : seatDiameter * (isBigGift ? 1.488 : 0.744),
+                              : MediaQuery.of(context).size.width * .62,
                           child: SVGAEasyPlayer(
                             resUrl: widget.state.backend.fileUrl(svgaKey),
                             loops: isDragon,
@@ -10333,8 +10408,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         )
                       : assetKey.isNotEmpty
                       ? SizedBox(
-                          width: seatDiameter * (isBigGift ? 1.24 : 0.62),
-                          height: seatDiameter * (isBigGift ? 1.24 : 0.62),
+                          width: MediaQuery.of(context).size.width * .62,
+                          height: MediaQuery.of(context).size.width * .62,
                           child: GiftMediaPreview(
                             backend: widget.state.backend,
                             videoKey: videoKey,
@@ -10344,7 +10419,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                             fit: BoxFit.contain,
                           ),
                         )
-                      : const SizedBox.shrink(),
+                      : JeevantGiftFallback(
+                          giftName: gift['name']?.toString() ?? 'Gift',
+                          size: MediaQuery.of(context).size.width * .55,
+                        ),
                 ),
               ),
             ),
@@ -15579,114 +15657,64 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-            if (activeGiftEffect != null &&
+            // Jeevant rain + win orb + counting strips (2026-12-17)
+            if (_jeevantEffects.isNotEmpty && effectsEnabled && giftEffectsEnabled)
+              Positioned.fill(
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey<int>(_jeevantEffects.last['seq'] as int),
+                  tween: Tween<double>(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 2600),
+                  builder: (context, value, child) => JeevantRain(
+                    progress: value,
+                    seed: _jeevantEffects.last['seq'] as int,
+                  ),
+                ),
+              ),
+            if (_jeevantEffects.isNotEmpty &&
                 effectsEnabled &&
-                giftEffectsEnabled)
+                giftEffectsEnabled &&
+                ((_jeevantEffects.last['multiplier'] as int?) ?? 0) > 5)
               Positioned(
-                left: 24,
-                right: 24,
-                bottom: 154,
+                left: 0,
+                right: 0,
+                top: MediaQuery.sizeOf(context).height * 0.2,
+                child: Center(
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey<String>(
+                      'win-${_jeevantEffects.last['seq']}-${_jeevantEffects.last['multiplier']}',
+                    ),
+                    tween: Tween<double>(begin: 0, end: 1),
+                    duration: const Duration(milliseconds: 650),
+                    builder: (context, value, child) => JeevantWinOrb(
+                      multiplier: _jeevantEffects.last['multiplier'] as int,
+                      winCoins: _jeevantEffects.last['win_coins'] as int,
+                      progress: value,
+                    ),
+                  ),
+                ),
+              ),
+            if (_jeevantEffects.isNotEmpty && effectsEnabled && giftEffectsEnabled)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 150,
                 child: IgnorePointer(
-                  child: Container(
-                    key: const Key('room-gift-effect'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: <Color>[
-                          Color(0xEE25102F),
-                          Color(0xEE5A2D65),
-                          Color(0xEE1A1022),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: TinniPalette.gold),
-                      boxShadow: const <BoxShadow>[
-                        BoxShadow(color: Color(0x55FFD45A), blurRadius: 18),
-                      ],
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Positioned.fill(
-                                child: CircleAvatar(
-                                  backgroundColor: TinniPalette.panel2,
-                                  backgroundImage:
-                                      activeGiftReceiverAvatarKey != null &&
-                                          activeGiftReceiverAvatarKey!
-                                              .isNotEmpty
-                                      ? NetworkImage(
-                                          widget.state.backend.fileUrl(
-                                            activeGiftReceiverAvatarKey!,
-                                          ),
-                                          headers:
-                                              widget.state.backend.fileHeaders,
-                                        )
-                                      : null,
-                                  child:
-                                      activeGiftReceiverAvatarKey == null ||
-                                          activeGiftReceiverAvatarKey!.isEmpty
-                                      ? const Icon(Icons.person_rounded)
-                                      : null,
-                                ),
-                              ),
-                              Positioned(
-                                right: -5,
-                                bottom: -5,
-                                child: Container(
-                                  width: 25,
-                                  height: 25,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: const Color(0xFF35103F),
-                                    border: Border.all(
-                                      color: TinniPalette.brightGold,
-                                    ),
-                                  ),
-                                  child: GiftMediaPreview(
-                                    backend: widget.state.backend,
-                                    videoKey:
-                                        activeGiftEffect?['video_key']
-                                            ?.toString() ??
-                                        '',
-                                    assetKey:
-                                        activeGiftEffect?['asset_key']
-                                            ?.toString() ??
-                                        '',
-                                    glbKey:
-                                        activeGiftEffect?['glb_key']
-                                            ?.toString() ??
-                                        '',
-                                    fit: BoxFit.contain,
-                                  ),
-                                ),
-                              ),
-                            ],
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final e in _jeevantEffects)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: JeevantCountingStrip(
+                            senderName: e['sender_name']?.toString() ?? 'User',
+                            receiverName:
+                                e['receiver_name']?.toString() ?? 'User',
+                            giftName: e['gift_name']?.toString() ?? 'Gift',
+                            count: (e['count'] as int?) ?? 1,
+                            coins: (e['coins'] as int?) ?? 0,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            activeGiftEffect?['name']?.toString() ?? 'Gift',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: TinniPalette.cream,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
               ),
