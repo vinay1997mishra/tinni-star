@@ -1,5 +1,7 @@
 import 'dart:async';
 import '../core/nav_guard.dart';
+import 'lp_pouch_art.dart';
+import 'gift_jeevant.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -314,6 +316,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   String? activeGiftReceiverAvatarKey;
   int giftEffectSequence = 0;
   Timer? giftEffectTimer;
+  // Jeevant gift show (Mr. Wrong, 2026-12-17): parallel gift effects,
+  // each with its own counting strip; a second gift never overwrites
+  // the first. Capped at 4 so the phone stays smooth.
+  final List<Map<String, dynamic>> _jeevantEffects = [];
+  int _jeevantSeq = 0;
   // Gift ribbon banner (VIP gift banner, shown with the gift display):
   // tier image for the sender's VIP level with the VIP level BIG and
   // bold, sender -> receiver, and the gift name. Cleared on its own
@@ -371,6 +378,146 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   final ValueNotifier<Map<String, double>> _silentSpeakingLevels =
       ValueNotifier<Map<String, double>>(const <String, double>{});
   final KtvService roomMusic = KtvService();
+  // Chota song panel continue nahi dikhega (Mr. Wrong, 2026-12-15):
+  // song play ke baad back karne par panel screen se hat jata hai,
+  // dubara Basic tools me BGM touch karte hi chota panel show hota hai.
+  bool _musicBarVisible = false;
+  final GlobalKey _musicBarKey = GlobalKey();
+  // LP pouch events ke niche show hoga (Mr. Wrong, 2026-12-15):
+  // pouch touch -> sirf Open button -> Open touch -> coins.
+  Map<String, dynamic>? _roomLpPouch;
+  bool _lpClaiming = false;
+
+  bool get _lpPouchVisible {
+    final pouch = _roomLpPouch;
+    if (pouch == null) return false;
+    if (pouch['claimed'] == true || pouch['claimed']?.toString() == '1') {
+      return false;
+    }
+    return (int.tryParse(pouch['remaining_slots']?.toString() ?? '0') ?? 0) >
+        0;
+  }
+
+  Future<void> _refreshRoomLpPouch() async {
+    if (!widget.state.backendConnected) return;
+    Map<String, dynamic>? pouch;
+    try {
+      final response = await widget.state.backend.roomLuckyPouch(
+        roomId: widget.room.id,
+      );
+      final raw = response?['pouch'];
+      pouch = raw is Map ? Map<String, dynamic>.from(raw) : null;
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _roomLpPouch = pouch;
+    });
+  }
+
+  /// Pouch touch: Open button screen ke beech me popup me aaye, sirf
+  /// Open dikhe (Mr. Wrong, 2026-12-15). Popup ke bahar touch/back par
+  /// popup band, coins nahi milenge, pouch waisa hi rahega.
+  Future<void> _showLpOpenPopup() async {
+    await NavGuard.showPopup<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) => Center(
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            width: 300,
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+            decoration: BoxDecoration(
+              color: const Color(0xFF48122A),
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: const Color(0xFFFFCD50), width: 2.4),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const LpPouchArt(size: 168),
+                const SizedBox(height: 6),
+                const Text(
+                  'Lucky Pocket',
+                  style: TextStyle(
+                    color: Color(0xFFFFE182),
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  key: const Key('room-lp-open'),
+                  onPressed: _lpClaiming
+                      ? null
+                      : () async {
+                          Navigator.pop(dialogContext);
+                          await _claimRoomLpFromPouch();
+                        },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFBE28),
+                    foregroundColor: const Color(0xFF784600),
+                    minimumSize: const Size(210, 56),
+                    side: const BorderSide(
+                      color: Color(0xFFFFF5BE),
+                      width: 1.8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                  ),
+                  child: const Text(
+                    'OPEN',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Open button touch: server wala exactly-once claim hi reuse hota
+  /// hai, paisa logic nahi badla (Mr. Wrong, 2026-12-15).
+  Future<void> _claimRoomLpFromPouch() async {
+    if (_lpClaiming) return;
+    _lpClaiming = true;
+    try {
+      final result = await widget.state.backend.claimRoomLuckyPouch(
+        roomId: widget.room.id,
+        userId: widget.state.userId,
+      );
+      final amount = int.tryParse(result?['amount']?.toString() ?? '');
+      final balance = int.tryParse(result?['coin_balance']?.toString() ?? '');
+      // Coins wallet me automatic add ho jayen, balance turant
+      // badha dikhe (Mr. Wrong, 2026-12-15). Server balance aaye to
+      // wahi, warna claim amount jod kar dikhao — server claim
+      // exactly-once hai, duplicate add nahi hoga.
+      if (balance != null) {
+        widget.state.setCoinBalance(balance);
+      } else if (amount != null) {
+        widget.state.setCoinBalance(widget.state.coins + amount);
+      }
+      if (amount != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Red Pocket (LP): +$amount coins')),
+        );
+      }
+    } catch (_) {
+      // Claim fail ho to pouch waisa hi rahega, dobara try ho sakega.
+    } finally {
+      _lpClaiming = false;
+    }
+    await _refreshRoomLpPouch();
+  }
   final RoomForegroundServiceBridge roomForegroundService =
       const RoomForegroundServiceBridge();
   final RoomPermissionBridge roomPermissions = const RoomPermissionBridge();
@@ -483,6 +630,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     roomPartyMode = widget.room.partyMode;
     roomMode = widget.room.roomMode;
     unawaited(roomMusic.loadLocalSongs());
+    unawaited(_refreshRoomLpPouch());
     unawaited(_loadRoomEffectPreferences());
     unawaited(_connectVoice());
     unawaited(_loadRoomFollow());
@@ -508,6 +656,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       if (!appIsActive()) return;
       _loadRoomSeparate();
       if (_roomPollTick % 5 == 0) unawaited(_refreshRoomBgm());
+      if (_roomPollTick % 2 == 0) unawaited(_refreshRoomLpPouch());
     });
 
     // Room rules banner (2026-12-10): auto-dismiss ~10s after entering.
@@ -8503,6 +8652,31 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showRoomMusic() async {
+    // Song chal raha ho (ya pause ho) to BGM touch karte hi chota
+    // panel show ho — pause/play + song off wahi milega, bada page
+    // nahi khulega (Mr. Wrong, 2026-12-15).
+    if (roomMusic.current != null) {
+      if (mounted) setState(() => _musicBarVisible = true);
+      return;
+    }
+    await _openBgmPlaylist();
+  }
+
+  /// Song pura off: playback band, panel gayab (Mr. Wrong, 2026-12-15:
+  /// "Song off karne ka kyu hta diya tune?").
+  Future<void> _stopRoomSong() async {
+    await roomMusic.stopRoomPlayback();
+    if (mounted) setState(() => _musicBarVisible = false);
+    if (roomBgm != null) {
+      unawaited(
+        widget.state.backend
+            .stopRoomBgm(roomId: widget.room.id)
+            .then((_) => _refreshRoomBgm()),
+      );
+    }
+  }
+
+  Future<void> _openBgmPlaylist() async {
     // Room BGM: playlist page. Tap a song to play it (green equalizer =
     // playing). "add music" opens the local music page. Server broadcast
     // (room-wide BGM) is NOT built yet — it connects when the Oracle
@@ -8539,6 +8713,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+    // Back / sheet band = chota panel bhi screen se hat jaye, song
+    // bajta rahe (Mr. Wrong, 2026-12-15). Panel dubara chahiye to
+    // Basic tools me BGM touch karo.
+    if (mounted && _musicBarVisible) {
+      setState(() => _musicBarVisible = false);
+    }
   }
 
   Future<void> _showLocalMusicPage([BuildContext? sheetContext]) async {
@@ -8727,6 +8907,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                       );
                       if (balance != null) widget.state.setCoinBalance(balance);
                       pouch = await refreshPouch();
+                      if (mounted) {
+                        setState(() {
+                          _roomLpPouch = pouch;
+                        });
+                      }
                       if (pouch == null && mounted)
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
@@ -8779,6 +8964,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                 ),
                               );
                             pouch = await refreshPouch();
+                            if (mounted) {
+                              setState(() {
+                                _roomLpPouch = pouch;
+                                    });
+                            }
                             refresh(() {});
                           },
                     icon: const Icon(Icons.card_giftcard_rounded),
@@ -9895,6 +10085,84 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         _giftEffectStartedAt != null &&
         now.difference(_giftEffectStartedAt!).inMilliseconds < 600 &&
         ids.any((id) => !activeGiftReceiverIds.contains(id));
+    // Jeevant: register a parallel effect with names/count/coins for
+    // the counting strip, rain and win orb. Same sender+gift+receiver
+    // within the combo window updates the same strip (xN grows);
+    // a different gift runs alongside, never queued or overwritten.
+    final jeevantCount =
+        int.tryParse(gift['count']?.toString() ?? '') ?? 1;
+    final jeevantCost =
+        int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0;
+    final jeevantUnit =
+        jeevantCount > 0 ? jeevantCost ~/ jeevantCount : jeevantCost;
+    final jeevantLucky =
+        (gift['gift_type']?.toString() ?? gift['type']?.toString() ?? '')
+            .toLowerCase()
+            .contains('lucky') ||
+        (int.tryParse(gift['lucky_multiplier']?.toString() ?? '') ?? 0) > 0;
+    final jeevantCoins =
+        jeevantLucky ? (jeevantCost * 20) ~/ 100 : jeevantCost;
+    String jeevantName(String? id, String fallback) {
+      if (id == null || id.isEmpty) return fallback;
+      if (id == widget.state.userId) return widget.state.displayName;
+      for (final m in roomMembers) {
+        if (m['user_id']?.toString() == id) {
+          return m['display_name']?.toString() ??
+              m['name']?.toString() ??
+              fallback;
+        }
+      }
+      return fallback;
+    }
+
+    final jeevantKey =
+        '${senderId ?? ''}:${gift['id']}:${ids.join(',')}';
+    final existing = _jeevantEffects
+        .where((e) => e['key'] == jeevantKey)
+        .firstOrNull;
+    if (existing != null) {
+      existing['count'] = (existing['count'] as int) + jeevantCount;
+      existing['coins'] = (existing['coins'] as int) + jeevantCoins;
+      existing['multiplier'] =
+          int.tryParse(gift['lucky_multiplier']?.toString() ?? '') ?? 0;
+      existing['win_coins'] =
+          int.tryParse(gift['lucky_win_coins']?.toString() ?? '') ?? 0;
+      existing['started'] = now;
+      (existing['timer'] as Timer?)?.cancel();
+      existing['timer'] = Timer(const Duration(milliseconds: 4200), () {
+        if (!mounted) return;
+        setState(() => _jeevantEffects.remove(existing));
+      });
+      setState(() {});
+    } else {
+      final entry = <String, dynamic>{
+        'key': jeevantKey,
+        'seq': ++_jeevantSeq,
+        'sender_name': gift['sender_name']?.toString() ??
+            jeevantName(senderId, 'User'),
+        'receiver_name': gift['receiver_name']?.toString() ??
+            jeevantName(ids.first, 'User'),
+        'gift_name': gift['name']?.toString() ?? 'Gift',
+        'count': jeevantCount,
+        'coins': jeevantCoins,
+        'unit': jeevantUnit,
+        'multiplier':
+            int.tryParse(gift['lucky_multiplier']?.toString() ?? '') ?? 0,
+        'win_coins':
+            int.tryParse(gift['lucky_win_coins']?.toString() ?? '') ?? 0,
+        'started': now,
+      };
+      entry['timer'] = Timer(const Duration(milliseconds: 4200), () {
+        if (!mounted) return;
+        setState(() => _jeevantEffects.remove(entry));
+      });
+      _jeevantEffects.add(entry);
+      while (_jeevantEffects.length > 4) {
+        final old = _jeevantEffects.removeAt(0);
+        (old['timer'] as Timer?)?.cancel();
+      }
+      setState(() {});
+    }
     giftEffectTimer?.cancel();
     if (sameBatch) {
       setState(() {
@@ -10022,6 +10290,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (winCoins <= 0) return;
     final multiplier =
         int.tryParse(event['lucky_multiplier']?.toString() ?? '') ?? 0;
+    // Jeevant: 1x-5x par bada banner/snackbar nahi, sirf counting strip
+    // + chat card. Top banner sirf bade win (5x se upar) par.
+    if (multiplier <= 5) return;
     // Top-of-room banner (Vinay, 2026-11-22): the Lucky win shows in
     // the same gift banner as the gift itself, not a separate banner.
     // The banner names the room ID and who received the gift (Vinay,
@@ -10034,9 +10305,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       key: 'lucky:${event['id']?.toString() ?? ''}',
       kind: TopBannerKind.lucky,
     );
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(luckyText)));
   }
 
   Widget _buildSeatGiftImpactEffect(double seatDiameter) {
@@ -10055,14 +10323,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // gifts below 20,000 coins get only 20% animation — a small pop,
     // no SVGA, static image only. Judged on the gift's UNIT price
     // (coin_cost / count), not the combo total.
-    final giftCostTotal =
-        int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0;
-    final giftCount = int.tryParse(gift['count']?.toString() ?? '') ?? 1;
-    final giftCost = giftCount > 0 ? giftCostTotal ~/ giftCount : giftCostTotal;
-    final fullAnimation = giftCost >= 20000 && svgaKey.isNotEmpty;
+    final fullAnimation = svgaKey.isNotEmpty; // jeevant: har gift bada, SVGA har price par
     // Big gifts (Mr. Wrong, 2026-12-08): total send value above
     // 200,000 coins displays BIG (2.0x) — Normal or Lucky, any type.
-    final isBigGift = giftCostTotal > 200000;
     // Dragon gifts (Vinay, 2026-11-22): BIG in the screen centre,
     // wings flapping for 2 seconds, then flying to the receiver's DP.
     final isDragon = _isDragonGift(gift);
@@ -10099,7 +10362,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           final scale = fullAnimation
               ? (isDragon ? 1.0 - flight * 0.8 : 1.0)
               : value < holdEnd
-              ? .8 + Curves.easeOutBack.transform(value / holdEnd) * .2
+              ? .35 + Curves.easeOutBack.transform((value / holdEnd).clamp(0.0, 1.0)) * .65
               : 1.0;
           final rise = math.sin(math.pi * flight) * seatDiameter * .42;
           final origin = _giftFlightOriginOffset(context);
@@ -10114,16 +10377,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 opacity: fade,
                 child: Container(
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: TinniPalette.brightGold,
-                      width: 1.2,
-                    ),
-                    boxShadow: const <BoxShadow>[
+                    decoration: const BoxDecoration(
+                    // Jeevant: gol border hata diya, gift apne design me bada.
+                    boxShadow: <BoxShadow>[
                       BoxShadow(
-                        color: Color(0x99FFD45A),
-                        blurRadius: 14,
+                        color: Color(0x66FFD45A),
+                        blurRadius: 26,
                         spreadRadius: 2,
                       ),
                     ],
@@ -10138,10 +10397,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           // (0.62 -> 0.744), plays once.
                           width: isDragon
                               ? MediaQuery.of(context).size.width * .85
-                              : seatDiameter * (isBigGift ? 1.488 : 0.744),
+                              : MediaQuery.of(context).size.width * .62,
                           height: isDragon
                               ? MediaQuery.of(context).size.width * .85
-                              : seatDiameter * (isBigGift ? 1.488 : 0.744),
+                              : MediaQuery.of(context).size.width * .62,
                           child: SVGAEasyPlayer(
                             resUrl: widget.state.backend.fileUrl(svgaKey),
                             loops: isDragon,
@@ -10149,8 +10408,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         )
                       : assetKey.isNotEmpty
                       ? SizedBox(
-                          width: seatDiameter * (isBigGift ? 1.24 : 0.62),
-                          height: seatDiameter * (isBigGift ? 1.24 : 0.62),
+                          width: MediaQuery.of(context).size.width * .62,
+                          height: MediaQuery.of(context).size.width * .62,
                           child: GiftMediaPreview(
                             backend: widget.state.backend,
                             videoKey: videoKey,
@@ -10160,7 +10419,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                             fit: BoxFit.contain,
                           ),
                         )
-                      : const SizedBox.shrink(),
+                      : JeevantGiftFallback(
+                          giftName: gift['name']?.toString() ?? 'Gift',
+                          size: MediaQuery.of(context).size.width * .55,
+                        ),
                 ),
               ),
             ),
@@ -13549,9 +13811,31 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     return PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) unawaited(_minimizeRoom());
+        if (didPop) return;
+        // Chota song panel khula ho to back karne par pehle panel
+        // screen se hate, room minimize na ho (Mr. Wrong, 2026-12-15).
+        if (_musicBarVisible && roomMusic.current != null) {
+          setState(() => _musicBarVisible = false);
+          return;
+        }
+        unawaited(_minimizeRoom());
       },
-      child: Scaffold(
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) {
+          // Screen par kahin bhi touch karte hi panel gayab ho jaye —
+          // sirf panel ke andar touch par panel wahi rahe (Mr. Wrong,
+          // 2026-12-15).
+          if (!_musicBarVisible || roomMusic.current == null) return;
+          final box =
+              _musicBarKey.currentContext?.findRenderObject() as RenderBox?;
+          if (box == null || !box.hasSize) return;
+          final local = box.globalToLocal(event.position);
+          if (!box.size.contains(local)) {
+            setState(() => _musicBarVisible = false);
+          }
+        },
+        child: Scaffold(
         resizeToAvoidBottomInset: false,
         backgroundColor: _roomThemeColor,
         appBar: AppBar(
@@ -15191,6 +15475,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           },
                         ),
                       ),
+                    // LP pouch events ke niche (Mr. Wrong, 2026-12-15):
+                    // lal pouch bana hua dikhe, pehli touch par sirf
+                    // Open button, Open touch par coins milen.
+                    if (_lpPouchVisible) ...[
+                      const SizedBox(height: 6),
+                      GestureDetector(
+                        key: const Key('room-lp-pouch'),
+                        onTap: _showLpOpenPopup,
+                        child: const LpPouchArt(size: 78),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -15362,114 +15657,64 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-            if (activeGiftEffect != null &&
+            // Jeevant rain + win orb + counting strips (2026-12-17)
+            if (_jeevantEffects.isNotEmpty && effectsEnabled && giftEffectsEnabled)
+              Positioned.fill(
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey<int>(_jeevantEffects.last['seq'] as int),
+                  tween: Tween<double>(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 2600),
+                  builder: (context, value, child) => JeevantRain(
+                    progress: value,
+                    seed: _jeevantEffects.last['seq'] as int,
+                  ),
+                ),
+              ),
+            if (_jeevantEffects.isNotEmpty &&
                 effectsEnabled &&
-                giftEffectsEnabled)
+                giftEffectsEnabled &&
+                ((_jeevantEffects.last['multiplier'] as int?) ?? 0) > 5)
               Positioned(
-                left: 24,
-                right: 24,
-                bottom: 154,
+                left: 0,
+                right: 0,
+                top: MediaQuery.sizeOf(context).height * 0.2,
+                child: Center(
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey<String>(
+                      'win-${_jeevantEffects.last['seq']}-${_jeevantEffects.last['multiplier']}',
+                    ),
+                    tween: Tween<double>(begin: 0, end: 1),
+                    duration: const Duration(milliseconds: 650),
+                    builder: (context, value, child) => JeevantWinOrb(
+                      multiplier: _jeevantEffects.last['multiplier'] as int,
+                      winCoins: _jeevantEffects.last['win_coins'] as int,
+                      progress: value,
+                    ),
+                  ),
+                ),
+              ),
+            if (_jeevantEffects.isNotEmpty && effectsEnabled && giftEffectsEnabled)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 150,
                 child: IgnorePointer(
-                  child: Container(
-                    key: const Key('room-gift-effect'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: <Color>[
-                          Color(0xEE25102F),
-                          Color(0xEE5A2D65),
-                          Color(0xEE1A1022),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: TinniPalette.gold),
-                      boxShadow: const <BoxShadow>[
-                        BoxShadow(color: Color(0x55FFD45A), blurRadius: 18),
-                      ],
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Positioned.fill(
-                                child: CircleAvatar(
-                                  backgroundColor: TinniPalette.panel2,
-                                  backgroundImage:
-                                      activeGiftReceiverAvatarKey != null &&
-                                          activeGiftReceiverAvatarKey!
-                                              .isNotEmpty
-                                      ? NetworkImage(
-                                          widget.state.backend.fileUrl(
-                                            activeGiftReceiverAvatarKey!,
-                                          ),
-                                          headers:
-                                              widget.state.backend.fileHeaders,
-                                        )
-                                      : null,
-                                  child:
-                                      activeGiftReceiverAvatarKey == null ||
-                                          activeGiftReceiverAvatarKey!.isEmpty
-                                      ? const Icon(Icons.person_rounded)
-                                      : null,
-                                ),
-                              ),
-                              Positioned(
-                                right: -5,
-                                bottom: -5,
-                                child: Container(
-                                  width: 25,
-                                  height: 25,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: const Color(0xFF35103F),
-                                    border: Border.all(
-                                      color: TinniPalette.brightGold,
-                                    ),
-                                  ),
-                                  child: GiftMediaPreview(
-                                    backend: widget.state.backend,
-                                    videoKey:
-                                        activeGiftEffect?['video_key']
-                                            ?.toString() ??
-                                        '',
-                                    assetKey:
-                                        activeGiftEffect?['asset_key']
-                                            ?.toString() ??
-                                        '',
-                                    glbKey:
-                                        activeGiftEffect?['glb_key']
-                                            ?.toString() ??
-                                        '',
-                                    fit: BoxFit.contain,
-                                  ),
-                                ),
-                              ),
-                            ],
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final e in _jeevantEffects)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: JeevantCountingStrip(
+                            senderName: e['sender_name']?.toString() ?? 'User',
+                            receiverName:
+                                e['receiver_name']?.toString() ?? 'User',
+                            giftName: e['gift_name']?.toString() ?? 'Gift',
+                            count: (e['count'] as int?) ?? 1,
+                            coins: (e['coins'] as int?) ?? 0,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            activeGiftEffect?['name']?.toString() ?? 'Gift',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: TinniPalette.cream,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
               ),
@@ -15714,6 +15959,23 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+            // Chota song panel khula ho to panel ke bahar upar kahin
+            // bhi touch karte hi panel gayab ho jaye, song/pause state
+            // waisa hi rahe (Mr. Wrong, 2026-12-15). Ye overlay sirf
+            // panel khula hone par rehta hai, ek touch sirf panel band
+            // karta hai.
+            if (_musicBarVisible &&
+                roomMusic.current != null &&
+                _overlayGamePage == null &&
+                _overlayUrl == null)
+              Positioned.fill(
+                child: GestureDetector(
+                  key: const Key('room-music-outside-dismiss'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _musicBarVisible = false),
+                  child: const ColoredBox(color: Colors.transparent),
+                ),
+              ),
             // Launch event "Previewing" tag (): pink pill at
             // the room bottom-right while an event is launched.
             if (eventPreviewing)
@@ -15756,14 +16018,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Music player bar (Mr. Wrong, 2026-12-05):
-                      // gaana bajte hi neeche player dikhega — naam, volume
-                      // slider, Repeat/Previous/Pause/Next/Playlist buttons.
-                      if (roomMusic.current != null)
+                      // Chota song panel (Mr. Wrong, 2026-12-15):
+                      // continue nahi dikhega — sirf Basic tools me BGM
+                      // touch karne par show hoga, back karte hi hat
+                      // jayega. Naam, volume slider, Repeat/Previous/
+                      // Sirf symbol: pause, next, stop (koi text nahi).
+                      if (roomMusic.current != null && _musicBarVisible)
                         _RoomMusicPlayerBar(
+                          key: _musicBarKey,
                           music: roomMusic,
-                          onOpenPlaylist: _showRoomMusic,
                           onStateChanged: () => setState(() {}),
+                          onStop: _stopRoomSong,
                         ),
                       // @mention suggestions (Mr. Wrong, 2026-12-06): "@" type
                       // karne par room members ki list input ke upar dikhti hai.
@@ -15933,6 +16198,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+        ),
       ),
     );
   }
@@ -17142,20 +17408,21 @@ class _RoomActivitiesSheetState extends State<_RoomActivitiesSheet> {
   }
 }
 
-/// Music player bar (Mr. Wrong, 2026-12-05): gaana bajte hi
-/// room ke neeche dikhta hai — gaane ka naam, volume slider, aur
-/// Repeat / Previous / Pause / Next / Playlist buttons. Sirf tab
-/// dikhta hai jab koi gaana baj raha ho (music.current != null).
+/// Chota song panel (Mr. Wrong, 2026-12-15): continue nahi dikhta —
+/// Basic tools me BGM touch karte hi show hota hai, back / room touch
+/// par hat jata hai. Sirf symbol buttons: pause, next, stop —
+/// koi text nahi.
 class _RoomMusicPlayerBar extends StatefulWidget {
   const _RoomMusicPlayerBar({
+    super.key,
     required this.music,
-    required this.onOpenPlaylist,
     required this.onStateChanged,
+    required this.onStop,
   });
 
   final KtvService music;
-  final VoidCallback onOpenPlaylist;
   final VoidCallback onStateChanged;
+  final Future<void> Function() onStop;
 
   @override
   State<_RoomMusicPlayerBar> createState() => _RoomMusicPlayerBarState();
@@ -17169,164 +17436,76 @@ class _RoomMusicPlayerBarState extends State<_RoomMusicPlayerBar> {
     widget.onStateChanged();
   }
 
+  Widget _symbolButton({
+    required Key key,
+    required IconData icon,
+    required Color bg,
+    required Color fg,
+    required VoidCallback? onTap,
+  }) {
+    return GestureDetector(
+      key: key,
+      onTap: onTap,
+      child: Container(
+        width: 54,
+        height: 54,
+        decoration: BoxDecoration(
+          color: bg,
+          shape: BoxShape.circle,
+          border: Border.all(color: const Color(0xFFFFEBB4), width: 2),
+        ),
+        child: Icon(icon, color: fg, size: 28),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final song = _music.current?.song;
-    if (song == null) return const SizedBox.shrink();
+    if (_music.current == null) return const SizedBox.shrink();
     final playing = _music.isPlaying;
-    final volume = _music.volume;
-    final muted = _music.outputMuted || volume <= 0;
-    final repeat = _music.repeatMode;
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      key: const Key('room-music-panel'),
+      margin: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E0B33).withValues(alpha: 0.5),
-        border: Border(top: BorderSide(color: TinniPalette.bronze)),
+        color: const Color(0xF2120C30),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFFFCD50), width: 1.8),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          // Song title.
-          Row(
-            children: [
-              const Icon(
-                Icons.music_note_rounded,
-                color: Colors.green,
-                size: 14,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  song.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
+          _symbolButton(
+            key: const Key('room-music-pause'),
+            icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            bg: const Color(0xFF462D82),
+            fg: Colors.white,
+            onTap: () async {
+              await _music.togglePlayPause();
+              _refresh();
+            },
           ),
-          // Volume slider (speaker + slider + %).
-          Row(
-            children: [
-              GestureDetector(
-                onTap: () async {
-                  await _music.setOutputMuted(!_music.outputMuted);
-                  _refresh();
-                },
-                child: Icon(
-                  muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                  color: Colors.white70,
-                  size: 20,
-                ),
-              ),
-              Expanded(
-                child: Slider(
-                  value: muted ? 0.0 : volume,
-                  onChanged: (v) async {
-                    await _music.setVolume(v);
+          _symbolButton(
+            key: const Key('room-music-next'),
+            icon: Icons.skip_next_rounded,
+            bg: const Color(0xFFFFBE28),
+            fg: const Color(0xFF784600),
+            onTap: _music.canPlayNext
+                ? () async {
+                    await _music.playNext();
                     _refresh();
-                  },
-                  activeColor: const Color(0xFFFFD76A),
-                  inactiveColor: Colors.white24,
-                ),
-              ),
-              SizedBox(
-                width: 36,
-                child: Text(
-                  '${((muted ? 0.0 : volume) * 100).round()}%',
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
+                  }
+                : null,
           ),
-          // Controls: Repeat | Previous | Pause | Next | Playlist.
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              IconButton(
-                tooltip: 'Repeat',
-                onPressed: () {
-                  _music.cycleRepeatMode();
-                  _refresh();
-                },
-                icon: Icon(
-                  repeat == KtvRepeatMode.one
-                      ? Icons.repeat_one_rounded
-                      : Icons.repeat_rounded,
-                  color: repeat == KtvRepeatMode.off
-                      ? Colors.white54
-                      : repeat == KtvRepeatMode.one
-                      ? const Color(0xFFB388FF)
-                      : Colors.white,
-                  size: 24,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Previous',
-                onPressed: _music.canPlayPrevious
-                    ? () async {
-                        await _music.playPrevious();
-                        _refresh();
-                      }
-                    : null,
-                icon: const Icon(
-                  Icons.skip_previous_rounded,
-                  color: Colors.white,
-                  size: 30,
-                ),
-              ),
-              // Big purple pause/play button.
-              GestureDetector(
-                onTap: () async {
-                  await _music.togglePlayPause();
-                  _refresh();
-                },
-                child: Container(
-                  width: 56,
-                  height: 56,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF7B61FF),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 32,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Next',
-                onPressed: _music.canPlayNext
-                    ? () async {
-                        await _music.playNext();
-                        _refresh();
-                      }
-                    : null,
-                icon: const Icon(
-                  Icons.skip_next_rounded,
-                  color: Colors.white,
-                  size: 30,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Playlist',
-                onPressed: widget.onOpenPlaylist,
-                icon: const Icon(
-                  Icons.queue_music_rounded,
-                  color: Colors.white,
-                  size: 24,
-                ),
-              ),
-            ],
+          _symbolButton(
+            key: const Key('room-music-stop'),
+            icon: Icons.stop_rounded,
+            bg: const Color(0xFFD72337),
+            fg: Colors.white,
+            onTap: () async {
+              await widget.onStop();
+              _refresh();
+            },
           ),
         ],
       ),
@@ -17538,6 +17717,23 @@ class _BgmPlaylistPageState extends State<_BgmPlaylistPage> {
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(50),
                     backgroundColor: const Color(0xFF43A047),
+                  ),
+                ),
+              if (_music.current != null) const SizedBox(height: 8),
+              if (_music.current != null)
+                FilledButton.icon(
+                  key: const Key('bgm-song-off'),
+                  onPressed: () async {
+                    await widget.state._stopRoomSong();
+                    if (!context.mounted) return;
+                    setState(() {});
+                    widget.onRefresh();
+                  },
+                  icon: const Icon(Icons.stop_rounded),
+                  label: const Text('Song off'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(50),
+                    backgroundColor: const Color(0xFFC62828),
                   ),
                 ),
               if (_music.current != null) const SizedBox(height: 8),
