@@ -16,7 +16,7 @@ void main() {
 
   test('counting strip, milestone, win sirf 5x upar', () {
     expect(room, contains('_jeevantEffects'));
-    expect(room, contains('multiplier < 100'));
+    expect(room, contains('TopRoomBanner.luckyBannerInRange(multiplier)'));
     expect(jeevant, contains('milestones'));
     expect(jeevant, contains(r"'+$coins'"));
   });
