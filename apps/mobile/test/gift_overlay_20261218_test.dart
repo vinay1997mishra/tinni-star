@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tinnistar/screens/gift_jeevant.dart';
+import 'package:tinnistar/widgets/lucky_banner_design.dart';
 import 'package:tinnistar/widgets/top_room_banner.dart';
 
 void main() {
@@ -162,5 +163,106 @@ void main() {
     final backend = File('lib/infra/backend_api.dart').readAsStringSync();
     expect(backend, contains('maxConnectionsPerHost = 32'));
     expect(room, contains('isDragon ? 3000 : 900'));
+  });
+
+  test('banner design server se, cache/version, fallback pakka', () {
+    LuckyBannerDesignStore.resetForTest();
+    // Server design na aaye to bundled fallback har tier par.
+    expect(LuckyBannerDesignStore.hasServerDesign, isFalse);
+    expect(
+      LuckyBannerDesignStore.resolve(100).gradient.first.toARGB32(),
+      0xFFFFC94D,
+    );
+    expect(LuckyBannerDesignStore.resolve(2000).durationMs, 4000);
+    expect(LuckyBannerDesignStore.resolve(2000).wingFeathers, 12);
+    // Galat config par fallback hi rahe, banner khali nahi.
+    expect(LuckyBannerDesignStore.applyServerJson(null), isFalse);
+    expect(LuckyBannerDesignStore.applyServerJson({'x': 1}), isFalse);
+    expect(LuckyBannerDesignStore.applyServerJson('garbage'), isFalse);
+    expect(
+      LuckyBannerDesignStore.resolve(500).gradient.first.toARGB32(),
+      0xFFD32F2F,
+    );
+    // Server design override: rang/chamak/pankh/likhai/duration.
+    final serverDesign = {
+      'version': 3,
+      'duration_ms': 6000,
+      'tiers': [
+        {
+          'min_multiplier': 100,
+          'gradient': ['#111111', '#222222'],
+          'border_color': '#333333',
+          'border_width': 5,
+          'glow_blur': 20,
+          'wing_feathers': 9,
+          'wing_image_url': 'https://example.com/wings.png',
+          'background_image_url': 'https://example.com/bg.png',
+          'text_color': '#444444',
+          'text_size': 14,
+          'text_weight': 900,
+          'label_text': 'MEGA WIN',
+          'chip_color': '#555555',
+          'duration_ms': 8000,
+        },
+      ],
+    };
+    expect(LuckyBannerDesignStore.shouldUpdate(3), isTrue);
+    expect(LuckyBannerDesignStore.applyServerJson(serverDesign), isTrue);
+    final design = LuckyBannerDesignStore.resolve(150);
+    expect(design.gradient.first.toARGB32(), 0xFF111111);
+    expect(design.borderWidth, 5);
+    expect(design.glowBlur, 20);
+    expect(design.wingFeathers, 9);
+    expect(design.wingImageUrl, 'https://example.com/wings.png');
+    expect(design.backgroundImageUrl, 'https://example.com/bg.png');
+    expect(design.textSize, 14);
+    expect(design.labelText, 'MEGA WIN');
+    expect(design.durationMs, 8000);
+    // Jo field server na de, wahan bundled fallback.
+    expect(design.proColor.toARGB32(), 0xFF6A1B9A);
+    // Upar wale tier par bhi server row chadha, duration global.
+    expect(LuckyBannerDesignStore.resolve(2000).durationMs, 6000);
+    // Version wahi/purana: dobara download/apply nahi ("Aise rakh").
+    expect(LuckyBannerDesignStore.shouldUpdate(3), isFalse);
+    expect(LuckyBannerDesignStore.shouldUpdate(2), isFalse);
+    expect(LuckyBannerDesignStore.shouldUpdate(4), isTrue);
+    expect(LuckyBannerDesignStore.applyServerJson(serverDesign), isFalse);
+    // Naya version aaye tabhi update.
+    final newer = Map<String, dynamic>.from(serverDesign)..['version'] = 4;
+    expect(LuckyBannerDesignStore.applyServerJson(newer), isTrue);
+    expect(LuckyBannerDesignStore.currentVersion, 4);
+    // Hadd se bahar values clamp, galat rang/url fallback.
+    final wild = LuckyBannerDesignConfig.fromJson({
+      'version': 5,
+      'tiers': [
+        {
+          'min_multiplier': 2000,
+          'gradient': ['nope'],
+          'border_width': 99,
+          'duration_ms': 999999,
+          'wing_image_url': 'javascript:alert(1)',
+        },
+      ],
+    })!;
+    final wildDesign = wild.resolve(2000);
+    expect(wildDesign.borderWidth, 8);
+    expect(wildDesign.durationMs, 15000);
+    expect(wildDesign.wingImageUrl, isNull);
+    expect(wildDesign.gradient.length, 3);
+    LuckyBannerDesignStore.resetForTest();
+    // Client taiyar: meta pehle, fir pura design, cache save.
+    final backend = File('lib/infra/backend_api.dart').readAsStringSync();
+    expect(backend, contains("'/api/banners/design-meta'"));
+    expect(backend, contains("'/api/banners/design'"));
+    expect(backend, contains("'/api/banners/global'"));
+    expect(room, contains('_refreshBannerDesign()'));
+    expect(room, contains('LuckyBannerDesignStore.loadCache()'));
+    expect(room, contains('LuckyBannerDesignStore.saveCache(raw)'));
+    expect(banner, contains('DiskCachedImage'));
+    // Bade Normal gift par bhi wahi save wala tareeka pehle se:
+    // catalog-meta version, disk cache, media disk cache.
+    expect(backend, contains("'/api/gifts/catalog-meta"));
+    expect(backend, contains('gift_catalog_json'));
+    expect(room, contains('GiftMediaCache.instance'));
   });
 }

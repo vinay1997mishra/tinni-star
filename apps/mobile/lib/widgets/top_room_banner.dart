@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'disk_cached_image.dart';
 import 'level_medal.dart';
+import 'lucky_banner_design.dart';
 
 /// Top-of-room banner (Vinay, 2026-11-22): the room's banner at the
 /// top, styled after the Oyaar video Vinay sent (2026-11-22 12:21 IST).
@@ -65,18 +67,7 @@ class TopRoomBanner extends StatelessWidget {
   /// 500, 750, 1000, 1250, 1500, 2000. Har tier par banner pehle
   /// se zyada luxury rang/chamak/pankh, 2000 sabse luxury.
   /// Range se bahar -1 (banner hi nahi chalega).
-  static const List<int> luckyLuxuryTierStarts = [
-    100,
-    200,
-    300,
-    400,
-    500,
-    750,
-    1000,
-    1250,
-    1500,
-    2000,
-  ];
+  static const List<int> luckyLuxuryTierStarts = luckyBannerTierStarts;
 
   static int luckyLuxuryTier(int? multiplier) {
     if (!luckyBannerInRange(multiplier)) return -1;
@@ -96,24 +87,8 @@ class TopRoomBanner extends StatelessWidget {
 
   /// Har tier ka rang alag saaf dikhe: aam sunehra se shuru, har
   /// tier par gehra/chamkeela, 2000 par teen-rang sabse luxury.
-  static List<Color> luckyGradientForMultiplier(int multiplier) {
-    return switch (luckyLuxuryTier(multiplier)) {
-      9 => [
-        const Color(0xFF311B92),
-        const Color(0xFFD32F2F),
-        const Color(0xFFFFD700),
-      ],
-      8 => [const Color(0xFF4527A0), const Color(0xFFE91E63)],
-      7 => [const Color(0xFF6A1B9A), const Color(0xFFFFD700)],
-      6 => [const Color(0xFF7B2FF7), const Color(0xFFFFB300)],
-      5 => [const Color(0xFFC2185B), const Color(0xFF7B2FF7)],
-      4 => [const Color(0xFFD32F2F), const Color(0xFFFF8F00)],
-      3 => [const Color(0xFFE91E63), const Color(0xFFAD1457)],
-      2 => [const Color(0xFFFF8F00), const Color(0xFFE91E63)],
-      1 => [const Color(0xFFFFB300), const Color(0xFFF4511E)],
-      _ => [const Color(0xFFFFC94D), const Color(0xFFE65100)],
-    };
-  }
+  static List<Color> luckyGradientForMultiplier(int multiplier) =>
+      LuckyBannerDesignStore.resolve(multiplier).gradient;
 
   /// Tier badhne par kinara mota + glow bada: luxury saaf badhe.
   static double luckyBorderWidthForTier(int tier) => 2.0 + tier * 0.25;
@@ -181,11 +156,15 @@ class TopRoomBanner extends StatelessWidget {
         : kind == TopBannerKind.lucky && multiplier != null
         ? luckyGradientForMultiplier(multiplier!)
         : kindGradients[kind] ?? kindGradients[TopBannerKind.event]!;
-    final label = kindLabels[kind];
     // Luxury tier sirf Lucky win banner par; baki banner waisa hi.
     final luxuryTier = kind == TopBannerKind.lucky
         ? luckyLuxuryTier(multiplier)
         : -1;
+    // Design server se, na aaye to bundled fallback (2026-12-18).
+    final design = luxuryTier >= 0
+        ? LuckyBannerDesignStore.resolve(multiplier)
+        : null;
+    final label = design?.labelText ?? kindLabels[kind];
     // Ribbon-style banner (Vinay, 2026-11-22 12:31 IST: "Thoda
     // rebbon benner hai to isme design bhi add kar ek dum simple
     // mat rakh") — NOT plain: ornate gold border, glossy highlight
@@ -203,32 +182,60 @@ class TopRoomBanner extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: luxuryTier >= 0
-              ? luckyBorderColorForTier(luxuryTier)
-              : const Color(0xFFFFD700),
-          width: luxuryTier >= 0 ? luckyBorderWidthForTier(luxuryTier) : 2,
+          color: design?.borderColor ?? const Color(0xFFFFD700),
+          width: design?.borderWidth ?? 2,
         ),
         boxShadow: [
           BoxShadow(
-            color: luxuryTier >= 0
-                ? luckyBorderColorForTier(
-                    luxuryTier,
-                  ).withValues(alpha: 0.3 + luxuryTier * 0.05)
+            color: design != null
+                ? design.borderColor.withValues(alpha: design.glowAlpha)
                 : Colors.black.withOpacity(0.45),
-            blurRadius: luxuryTier >= 0 ? luckyGlowBlurForTier(luxuryTier) : 6,
+            blurRadius: design?.glowBlur ?? 6,
             offset: const Offset(0, 2),
           ),
         ],
       ),
       child: Stack(
         children: [
+          // Server background tasveer disk cache se: pehli baar
+          // download, fir cache se turant; na ho to gradient hi.
+          if (design?.backgroundImageUrl != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: DiskCachedImage(
+                    url: design!.backgroundImageUrl!,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+            ),
           // Sunehre pankh (100x-2000x win banner, video jaisa).
           if (kind == TopBannerKind.lucky && luckyBannerInRange(multiplier))
             Positioned.fill(
               child: IgnorePointer(
-                child: CustomPaint(
-                  painter: _GoldenWingsPainter(tier: luxuryTier),
-                ),
+                // Server pankh tasveer; na ho/fail ho to bundled
+                // sunehre pankh (banner khali nahi dikhega).
+                child: design?.wingImageUrl == null
+                    ? CustomPaint(
+                        painter: _GoldenWingsPainter(
+                          tier: luxuryTier,
+                          feathers: design?.wingFeathers,
+                          alpha: design?.wingAlpha,
+                        ),
+                      )
+                    : DiskCachedImage(
+                        url: design!.wingImageUrl!,
+                        fit: BoxFit.cover,
+                        fallback: CustomPaint(
+                          painter: _GoldenWingsPainter(
+                            tier: luxuryTier,
+                            feathers: design.wingFeathers,
+                            alpha: design.wingAlpha,
+                          ),
+                        ),
+                      ),
               ),
             ),
           // Glossy highlight at the top (ribbon shine).
@@ -260,8 +267,8 @@ class TopRoomBanner extends StatelessWidget {
               if (label != null)
                 Text(
                   label,
-                  style: const TextStyle(
-                    color: Color(0xFFFFD700),
+                  style: TextStyle(
+                    color: design?.labelColor ?? const Color(0xFFFFD700),
                     fontSize: 11,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 2,
@@ -303,18 +310,18 @@ class TopRoomBanner extends StatelessWidget {
                       text,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                      style: TextStyle(
+                        color: design?.textColor ?? Colors.white,
+                        fontSize: design?.textSize ?? 11,
+                        fontWeight: design?.textWeight ?? FontWeight.w700,
                       ),
                     ),
                   ),
                   // Sparkle at the right end; tier ke saath bada.
                   Icon(
                     Icons.auto_awesome_rounded,
-                    size: luxuryTier >= 0 ? 12.0 + luxuryTier : 12,
-                    color: const Color(0xFFFFD700),
+                    size: design?.sparkleSize ?? 12,
+                    color: design?.labelColor ?? const Color(0xFFFFD700),
                   ),
                   if (luckyBannerInRange(multiplier)) ...[
                     const SizedBox(width: 6),
@@ -328,15 +335,17 @@ class TopRoomBanner extends StatelessWidget {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFFFD700),
+                            color: design?.chipColor ?? const Color(0xFFFFD700),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
                             'x$multiplier Times',
                             style: TextStyle(
-                              color: const Color(0xFF8B0000),
+                              color:
+                                  design?.chipTextColor ??
+                                  const Color(0xFF8B0000),
                               fontWeight: FontWeight.w900,
-                              fontSize: 14.0 + luxuryTier * 0.5,
+                              fontSize: design?.chipTextSize ?? 14,
                             ),
                           ),
                         ),
@@ -347,7 +356,7 @@ class TopRoomBanner extends StatelessWidget {
                             vertical: 1,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF6A1B9A),
+                            color: design?.proColor ?? const Color(0xFF6A1B9A),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: const Text(
@@ -399,15 +408,20 @@ class TopRoomBanner extends StatelessWidget {
 /// Golden wings behind the 100x-2000x Lucky win banner; tier
 /// badhne par pankh zyada, lambe aur zyada chamkeele.
 class _GoldenWingsPainter extends CustomPainter {
-  const _GoldenWingsPainter({this.tier = 0});
+  const _GoldenWingsPainter({this.tier = 0, this.feathers, this.alpha});
 
   final int tier;
+  final int? feathers;
+  final double? alpha;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final feathers = TopRoomBanner.luckyWingFeathersForTier(tier);
+    final feathers =
+        this.feathers ?? TopRoomBanner.luckyWingFeathersForTier(tier);
     final paint = Paint()
-      ..color = const Color(0xFFFFD700).withValues(alpha: 0.35 + tier * 0.05)
+      ..color = const Color(
+        0xFFFFD700,
+      ).withValues(alpha: alpha ?? 0.35 + tier * 0.05)
       ..style = PaintingStyle.fill;
     for (final side in const [-1.0, 1.0]) {
       final cx = side < 0 ? 6.0 : size.width - 6;
@@ -430,5 +444,6 @@ class _GoldenWingsPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GoldenWingsPainter old) => old.tier != tier;
+  bool shouldRepaint(_GoldenWingsPainter old) =>
+      old.tier != tier || old.feathers != feathers || old.alpha != alpha;
 }

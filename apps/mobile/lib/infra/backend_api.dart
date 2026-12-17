@@ -295,11 +295,14 @@ class BackendApi {
   String giftThumbUrl(String assetKey) {
     final key = assetKey.trim();
     final lower = key.toLowerCase();
-    final isImage = lower.endsWith('.png') ||
+    final isImage =
+        lower.endsWith('.png') ||
         lower.endsWith('.jpg') ||
         lower.endsWith('.jpeg') ||
         lower.endsWith('.webp');
-    if (!key.startsWith('gifts/') || key.startsWith('gifts/thumb/') || !isImage) {
+    if (!key.startsWith('gifts/') ||
+        key.startsWith('gifts/thumb/') ||
+        !isImage) {
       return fileUrl(key);
     }
     final dot = key.lastIndexOf('.');
@@ -583,16 +586,15 @@ class BackendApi {
   Future<Map<String, dynamic>?> startGoogleSession({
     required String idToken,
     Map<String, dynamic>? profile,
-  }) =>
-      _json(
-        'POST',
-        '/api/session/google',
-        body: <String, dynamic>{
-          'id_token': idToken,
-          if (profile != null) 'profile': profile,
-        },
-        returnErrorBody: true,
-      );
+  }) => _json(
+    'POST',
+    '/api/session/google',
+    body: <String, dynamic>{
+      'id_token': idToken,
+      if (profile != null) 'profile': profile,
+    },
+    returnErrorBody: true,
+  );
 
   Future<Map<String, dynamic>?> bindGoogleIdentity({required String idToken}) =>
       _json(
@@ -1626,12 +1628,11 @@ class BackendApi {
   /// Merchant / none). The server deletes the conflicting tag on
   /// switch, so this list is the source of truth for the role-gated
   /// wallet tab in refreshWallet.
-  Future<Map<String, dynamic>?> userTags({required String userId}) =>
-      _json(
-        'GET',
-        '/app-user/tags?user_id=${Uri.encodeQueryComponent(userId)}',
-        returnErrorBody: true,
-      );
+  Future<Map<String, dynamic>?> userTags({required String userId}) => _json(
+    'GET',
+    '/app-user/tags?user_id=${Uri.encodeQueryComponent(userId)}',
+    returnErrorBody: true,
+  );
 
   Future<List<Map<String, dynamic>>> gameRooms({required String userId}) async {
     final value = await _json(
@@ -1922,22 +1923,22 @@ class BackendApi {
     // the SAME key returns the original result, never a second debit.
     final attemptKey = _idempotencyKey();
     Future<Map<String, dynamic>?> attempt() => _json(
-          'POST',
-          '/api/gifts/send',
-          // Return server rejection codes so the room can show the actual reason.
-          returnErrorBody: true,
-          timeout: const Duration(seconds: 30),
-          body: <String, dynamic>{
-            if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,
-            'sender_user_id': senderUserId,
-            'receiver_user_id': receiverUserId,
-            'receiver_id': receiverUserId,
-            'gift_id': giftId,
-            'coin_cost': coinCost,
-            'count': count,
-            'idempotency_key': attemptKey,
-          },
-        );
+      'POST',
+      '/api/gifts/send',
+      // Return server rejection codes so the room can show the actual reason.
+      returnErrorBody: true,
+      timeout: const Duration(seconds: 30),
+      body: <String, dynamic>{
+        if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,
+        'sender_user_id': senderUserId,
+        'receiver_user_id': receiverUserId,
+        'receiver_id': receiverUserId,
+        'gift_id': giftId,
+        'coin_cost': coinCost,
+        'count': count,
+        'idempotency_key': attemptKey,
+      },
+    );
     var result = await attempt();
     if (result == null) {
       await Future<void>.delayed(const Duration(milliseconds: 800));
@@ -2281,14 +2282,13 @@ class BackendApi {
     },
   );
 
-  Future<Map<String, dynamic>?> aviatorCashout({
-    required String requestId,
-  }) => _json(
-    'POST',
-    '/api/games/aviator/cashout',
-    returnErrorBody: true,
-    body: <String, dynamic>{'request_id': requestId},
-  );
+  Future<Map<String, dynamic>?> aviatorCashout({required String requestId}) =>
+      _json(
+        'POST',
+        '/api/games/aviator/cashout',
+        returnErrorBody: true,
+        body: <String, dynamic>{'request_id': requestId},
+      );
 
   /// Lucky 777 (2026-12-14): slot spin, bet coins se. H5 page
   /// bridge se ye calls karta hai; spin request_id se hota hai
@@ -2399,6 +2399,32 @@ class BackendApi {
   /// launches, big gifts and Lucky wins from any room. Returns null
   /// when the check itself fails (network/server error); the caller
   /// keeps the current banner queue.
+  /// Lucky banner design config (Mr. Wrong, 2026-12-18): rang,
+  /// chamak, pankh, likhai, tier look, duration — sab server se,
+  /// bina APK badle. Endpoint na ho / galat jawab aaye to null,
+  /// app bundled fallback design chalata rahega.
+  /// Halka version check pehle (gift catalog-meta jaisa tareeka):
+  /// version wahi ho to pura design dobara download nahi hoga.
+  Future<int?> bannerDesignVersion() async {
+    try {
+      final value = await _json('GET', '/api/banners/design-meta');
+      final version = value?['design_version'] ?? value?['version'];
+      return version is num
+          ? version.round()
+          : int.tryParse(version?.toString() ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> bannerDesign() async {
+    try {
+      return await _json('GET', '/api/banners/design');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<Map<String, dynamic>>?> globalBanners() async {
     try {
       final value = await _json('GET', '/api/banners/global');
@@ -2812,10 +2838,12 @@ class BackendApi {
     // too. Normalise both shapes so callers always see user_id —
     // without this the list read back empty and the profile Block
     // state + the Block list screen never showed a block.
-    return rows.map((row) {
-      if (row is Map) return Map<String, dynamic>.from(row);
-      return <String, dynamic>{'user_id': row.toString()};
-    }).toList(growable: false);
+    return rows
+        .map((row) {
+          if (row is Map) return Map<String, dynamic>.from(row);
+          return <String, dynamic>{'user_id': row.toString()};
+        })
+        .toList(growable: false);
   }
 
   Future<bool> setUserBlocked({
@@ -3456,11 +3484,8 @@ class BackendApi {
 
   /// Active hierarchy roles for the caller (host / agency / bd) plus
   /// pending invite / application counts. Returns null when offline.
-  Future<Map<String, dynamic>?> hierarchyRoles() => _json(
-    'GET',
-    '/hierarchy/roles',
-    returnErrorBody: true,
-  );
+  Future<Map<String, dynamic>?> hierarchyRoles() =>
+      _json('GET', '/hierarchy/roles', returnErrorBody: true);
 
   /// Role portal: real gift stats, target progress, members, parent
   /// and wallet / settlement balance for one active role. The server
@@ -3470,7 +3495,9 @@ class BackendApi {
     int? fromMillis,
     int? toMillis,
   }) {
-    final query = StringBuffer('/hierarchy/portal?role=${Uri.encodeQueryComponent(role)}');
+    final query = StringBuffer(
+      '/hierarchy/portal?role=${Uri.encodeQueryComponent(role)}',
+    );
     if (fromMillis != null) query.write('&from=$fromMillis');
     if (toMillis != null) query.write('&to=$toMillis');
     return _json('GET', query.toString(), returnErrorBody: true);
@@ -3495,10 +3522,7 @@ class BackendApi {
   }) => _json(
     'POST',
     '/hierarchy/invite',
-    body: <String, dynamic>{
-      'target_user_id': targetUserId,
-      'role': role,
-    },
+    body: <String, dynamic>{'target_user_id': targetUserId, 'role': role},
     returnErrorBody: true,
   );
 
@@ -3509,10 +3533,7 @@ class BackendApi {
   }) => _json(
     'POST',
     '/hierarchy/invite/respond',
-    body: <String, dynamic>{
-      'invite_id': inviteId,
-      'accept': accept,
-    },
+    body: <String, dynamic>{'invite_id': inviteId, 'accept': accept},
     returnErrorBody: true,
   );
 
@@ -3523,10 +3544,7 @@ class BackendApi {
   }) => _json(
     'POST',
     '/hierarchy/contact',
-    body: <String, dynamic>{
-      'role': role,
-      'contact': contact,
-    },
+    body: <String, dynamic>{'role': role, 'contact': contact},
     returnErrorBody: true,
   );
 
@@ -3566,10 +3584,7 @@ class BackendApi {
   }) => _json(
     'POST',
     '/hierarchy/application/respond',
-    body: <String, dynamic>{
-      'application_id': applicationId,
-      'accept': accept,
-    },
+    body: <String, dynamic>{'application_id': applicationId, 'accept': accept},
     returnErrorBody: true,
   );
 
@@ -3606,7 +3621,9 @@ class BackendApi {
   /// Remove a Host from the caller's own Agency (Correction 25): only
   /// on the 1st or 16th of the month (UTC); other days the server
   /// rejects. Owner-panel removal is separate and unrestricted.
-  Future<Map<String, dynamic>?> hierarchyRemoveHost({required String hostUserId}) => _json(
+  Future<Map<String, dynamic>?> hierarchyRemoveHost({
+    required String hostUserId,
+  }) => _json(
     'POST',
     '/hierarchy/host/remove',
     body: <String, dynamic>{'host_user_id': hostUserId},
