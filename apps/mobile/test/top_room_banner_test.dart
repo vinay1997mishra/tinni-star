@@ -53,7 +53,9 @@ void main() {
       expect(roomSource, contains('_topBannerQueue'));
       expect(roomSource, contains('_enqueueTopBanner'));
       expect(roomSource, contains('_showNextTopBanner'));
-      expect(roomSource, contains('Timer(const Duration(seconds: 4)'));
+      // Duration server design se; fallback 4 second.
+      expect(roomSource, contains('Timer(showFor'));
+      expect(roomSource, contains('const Duration(seconds: 4)'));
       // The banner hides when the queue is empty.
       expect(roomSource, contains('_currentTopBanner = null'));
 
