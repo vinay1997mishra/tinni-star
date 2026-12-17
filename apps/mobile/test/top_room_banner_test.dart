@@ -39,7 +39,7 @@ void main() {
       expect(widgetSource, contains('kindGradients'));
       expect(widgetSource, contains("'WIN'"));
       expect(widgetSource, contains("key: const Key('top-room-banner')"));
-      expect(widgetSource, contains('Icons.chevron_right_rounded'));
+      expect(widgetSource, contains("Key('top-banner-go')"));
 
       // Ribbon-style banner (Vinay, 2026-11-22: "Thoda rebbon benner
       // hai to isme design bhi add kar ek dum simple mat rakh") —

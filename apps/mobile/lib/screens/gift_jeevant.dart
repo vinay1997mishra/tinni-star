@@ -413,3 +413,152 @@ class JeevantGiftFallback extends StatelessWidget {
     );
   }
 }
+
+/// One combo = one chat card (2026-12-18). Gift announcement lines
+/// ("🎁 X sent Gift xN to Y 🎉 Lucky win: +W coins (M×)!") from the
+/// same sender+gift+receiver collapse into a single card row whose
+/// count/win keep growing, instead of flooding the chat with a line
+/// per tap (100 taps = 1 card, x100). Pure function, unit-tested.
+final RegExp giftChatLinePattern = RegExp(
+  r'^🎁 (.+) sent (.+?)(?: x(\d+))? to (.+?)(?: 🎉 Lucky win: \+(\d+) coins \((\d+)×\))?!$',
+);
+
+List<Map<String, dynamic>> coalesceGiftChatMessages(
+  List<Map<String, dynamic>> chat,
+) {
+  final out = <Map<String, dynamic>>[];
+  final cardIndexByKey = <String, int>{};
+  for (final message in chat) {
+    final text = message['text']?.toString() ?? '';
+    final match = giftChatLinePattern.firstMatch(text.trim());
+    if (match == null) {
+      out.add(message);
+      continue;
+    }
+    final sender = match.group(1) ?? '';
+    final giftName = match.group(2) ?? '';
+    final count = int.tryParse(match.group(3) ?? '') ?? 1;
+    final receiver = match.group(4) ?? '';
+    final win = int.tryParse(match.group(5) ?? '') ?? 0;
+    final multiplier = int.tryParse(match.group(6) ?? '') ?? 0;
+    final key = '${message['user_id'] ?? sender}|$giftName|$receiver';
+    final existingIndex = cardIndexByKey[key];
+    if (existingIndex == null) {
+      cardIndexByKey[key] = out.length;
+      out.add(<String, dynamic>{
+        ...message,
+        'gift_card': true,
+        'gift_card_sender': sender,
+        'gift_card_gift': giftName,
+        'gift_card_receiver': receiver,
+        'gift_card_count': count,
+        'gift_card_win': win,
+        'gift_card_multiplier': multiplier,
+      });
+    } else {
+      final card = out[existingIndex];
+      card['gift_card_count'] = (card['gift_card_count'] as int) + count;
+      card['gift_card_win'] = (card['gift_card_win'] as int) + win;
+      if (multiplier > (card['gift_card_multiplier'] as int)) {
+        card['gift_card_multiplier'] = multiplier;
+      }
+    }
+  }
+  return out;
+}
+
+/// The single updating gift card shown in room chat.
+class JeevantGiftChatCard extends StatelessWidget {
+  const JeevantGiftChatCard({
+    super.key,
+    required this.senderName,
+    required this.receiverName,
+    required this.giftName,
+    required this.count,
+    required this.winCoins,
+    required this.multiplier,
+  });
+
+  final String senderName;
+  final String receiverName;
+  final String giftName;
+  final int count;
+  final int winCoins;
+  final int multiplier;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('jeevant-gift-chat-card'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xE62A1440), Color(0xE65A2D65)],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFFD45A)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$senderName → $receiverName',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.card_giftcard_rounded,
+                size: 16,
+                color: Color(0xFFFFD45A),
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  giftName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFFFFE9A8),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                'x$count',
+                style: const TextStyle(
+                  color: Color(0xFFFFD45A),
+                  fontWeight: FontWeight.w900,
+                  fontSize: 16,
+                ),
+              ),
+            ],
+          ),
+          if (winCoins > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Lucky win +$winCoins${multiplier > 0 ? ' (${multiplier}×)' : ''}',
+                style: const TextStyle(
+                  color: Color(0xFFFF8FC7),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

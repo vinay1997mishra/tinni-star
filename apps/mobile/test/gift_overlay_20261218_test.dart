@@ -1,0 +1,78 @@
+// Gift bada saaf dikhe (Mr. Wrong, 2026-12-18): screen overlay,
+// VIP0/black strip band, ek combo = ek chat card, 100 lagatar
+// Lucky tap x100, 100x+ win banner global sabhi rooms me.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tinnistar/screens/gift_jeevant.dart';
+
+void main() {
+  final room = File('lib/screens/room_screen.dart').readAsStringSync();
+  final banner = File('lib/widgets/top_room_banner.dart').readAsStringSync();
+
+  test('gift seat ke andar nahi, screen overlay par 62 percent bada', () {
+    expect(room, contains('_buildGiftOverlayEffect(receiverId)'));
+    expect(room, contains("Key('room-gift-overlay-\$receiverId')"));
+    expect(room, contains('size.width * .62'));
+    // Purana seat-clipped path gaya.
+    expect(room, isNot(contains('_buildSeatGiftImpactEffect')));
+    // Multi-select: har receiver ki apni copy parallel.
+    expect(room, contains('for (final receiverId in activeGiftReceiverIds)'));
+    expect(room, contains('_seatCentreDelta(receiverId)'));
+    // Photo fail ho to bada fallback peeche.
+    expect(room, contains('JeevantGiftFallback('));
+  });
+
+  test('VIP0 sunehri patti aur kaali win patti band', () {
+    expect(room, contains('if (vipLevel <= 0) return;'));
+    expect(room, isNot(contains('Lucky win! You won')));
+  });
+
+  test('100 lagatar tap: counter, turant xN, balance pending charge', () {
+    expect(room, contains('int _giftComboSending = 0;'));
+    expect(room, contains('_giftComboSending++;'));
+    expect(room, contains('_giftComboSending--;'));
+    expect(room, contains('_giftComboTotal += optimisticCopies'));
+    expect(room, contains('_giftSendsInFlight++'));
+    expect(
+      room,
+      contains("'jeevant_count': _giftComboCount * recipientIds.length"),
+    );
+    // Lucky receiver 20 percent, normal 100 percent.
+    expect(room, contains('(jeevantCost * 20) ~/ 100'));
+    // Repeat aakhri tap ke 5s baad ruke.
+    expect(room, contains('_giftComboLastTapAt'));
+  });
+
+  test('ek combo = ek chat card, 100 line spam nahi', () {
+    final chat = <Map<String, dynamic>>[
+      for (var i = 0; i < 100; i++)
+        <String, dynamic>{
+          'user_id': 'u1',
+          'text': '🎁 Asha sent Balloon to Ravi 🎉 Lucky win: +30 coins (3×)!',
+        },
+      <String, dynamic>{'user_id': 'u2', 'text': 'hello'},
+    ];
+    final out = coalesceGiftChatMessages(chat);
+    expect(out.length, 2);
+    expect(out.first['gift_card'], isTrue);
+    expect(out.first['gift_card_count'], 100);
+    expect(out.first['gift_card_win'], 3000);
+    expect(room, contains('coalesceGiftChatMessages(chat)'));
+    expect(room, contains('_queueGiftChatAnnouncement('));
+  });
+
+  test('100x+ win banner global, Go, rang multiplier hisab se', () {
+    expect(room, contains('if (multiplier < 100) return;'));
+    expect(room, contains('_applyGlobalBanners'));
+    expect(
+      room,
+      contains("if (kind == 'lucky' && (itemMultiplier ?? 0) < 100) continue;"),
+    );
+    expect(room, contains('priority: true'));
+    expect(banner, contains('luckyGradientForMultiplier'));
+    expect(banner, contains("Key('top-banner-go')"));
+    expect(banner, contains("Key('top-banner-multiplier')"));
+    expect(banner, contains("'x\$multiplier'"));
+  });
+}

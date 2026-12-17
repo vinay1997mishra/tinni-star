@@ -60,7 +60,7 @@ void main() {
     expect(consumer, contains('recipientIds.length *\n        comboCount;'));
     expect(
       consumer,
-      contains('final sent = await _sendGiftByDefinition(\n          gift,\n          id,\n          count: comboCount,\n          playEffect: !isFlyGift,\n        );'),
+      contains('_sendGiftByDefinition(\n            gift,\n            id,\n            count: comboCount,\n            playEffect: !isFlyGift,\n          ),'),
     );
     expect(consumer, contains('_giftComboGifts = selectedGifts'));
     expect(consumer, contains('_giftComboRecipientIds = List<String>.from(recipientIds)'));
@@ -134,18 +134,18 @@ void main() {
     final hideStart = source.indexOf('void _hideGiftCombo()');
     final hideEnd = source.indexOf('/// Gift combo', hideStart);
     final hide = source.substring(hideStart, hideEnd);
-    expect(hide, contains('if (!mounted || _giftComboSending) return;'));
+    expect(hide, contains('if (!mounted || _giftComboSending > 0) return;'));
 
     final sendStart = source.indexOf('Future<void> _sendGiftCombo() async {');
     final sendEnd = source.indexOf('Future<void> _sendGift()', sendStart);
     final send = source.substring(sendStart, sendEnd);
     // Every tap sends in parallel; no tap is dropped while sending.
     expect(send, isNot(contains('if (_giftComboSending) return;')));
-    expect(send, contains('_giftComboSending = true;'));
+    expect(send, contains('_giftComboSending++;'));
     // The flag always clears, even on the early returns (not
     // connected, cannot afford, a copy failed, unmounted).
     expect(send, contains('} finally {'));
-    expect(send, contains('_giftComboSending = false;'));
+    expect(send, contains('_giftComboSending--;'));
     // A failed combo still hides (its ring already drained while the
     // send ran, and the hide was ignored) instead of sitting there
     // with a dead ring.

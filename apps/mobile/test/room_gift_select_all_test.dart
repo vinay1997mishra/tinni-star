@@ -84,7 +84,7 @@ void main() {
     final consumer = source.substring(consumerStart, consumerEnd);
     expect(
       consumer,
-      contains('final sent = await _sendGiftByDefinition(\n          gift,\n          id,\n          count: comboCount,\n          playEffect: !isFlyGift,\n        );'),
+      contains('_sendGiftByDefinition(\n            gift,\n            id,\n            count: comboCount,\n            playEffect: !isFlyGift,\n          ),'),
     );
     expect(consumer, contains('if (!sent) return;'));
   });

@@ -33,6 +33,7 @@ class TopRoomBanner extends StatelessWidget {
     required this.text,
     required this.kind,
     this.rocketLevel,
+    this.multiplier,
     this.avatarUrl,
     this.onTap,
   });
@@ -46,6 +47,18 @@ class TopRoomBanner extends StatelessWidget {
   /// Rocket level (only for kind == rocket): every rocket level has
   /// its own banner design (Vinay, 2026-11-22).
   final int? rocketLevel;
+
+  /// Lucky multiplier (100x+ win banner, 2026-12-18): bada xN chip
+  /// aur multiplier hisab se rang.
+  final int? multiplier;
+
+  static List<Color> luckyGradientForMultiplier(int multiplier) {
+    return switch (multiplier) {
+      >= 500 => [const Color(0xFFFFB300), const Color(0xFFD32F2F)],
+      >= 250 => [const Color(0xFF7B2FF7), const Color(0xFFE91E63)],
+      _ => [const Color(0xFFD32F2F), const Color(0xFFFF8F00)],
+    };
+  }
 
   /// Avatar image URL to show at the left (VIP entry banner, Vinay
   /// 2026-11-22 13:42 IST: "jo bhi user name hoga aur uski dp bhi
@@ -96,6 +109,8 @@ class TopRoomBanner extends StatelessWidget {
     // 2026-11-22) — the gradient comes from the level, not the kind.
     final gradient = kind == TopBannerKind.rocket && rocketLevel != null
         ? rocketGradientForLevel(rocketLevel!)
+        : kind == TopBannerKind.lucky && multiplier != null
+        ? luckyGradientForMultiplier(multiplier!)
         : kindGradients[kind] ?? kindGradients[TopBannerKind.event]!;
     final label = kindLabels[kind];
     // Ribbon-style banner (Vinay, 2026-11-22 12:31 IST: "Thoda
@@ -210,12 +225,48 @@ class TopRoomBanner extends StatelessWidget {
                     size: 12,
                     color: Color(0xFFFFD700),
                   ),
+                  if (multiplier != null && multiplier! >= 100) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      key: const Key('top-banner-multiplier'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFD700),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'x$multiplier',
+                        style: const TextStyle(
+                          color: Color(0xFF8B0000),
+                          fontWeight: FontWeight.w900,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ],
                   if (onTap != null) ...[
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: Colors.white,
+                    const SizedBox(width: 6),
+                    Container(
+                      key: const Key('top-banner-go'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        'Go',
+                        style: TextStyle(
+                          color: Color(0xFF8B0000),
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                        ),
+                      ),
                     ),
                   ],
                 ],
