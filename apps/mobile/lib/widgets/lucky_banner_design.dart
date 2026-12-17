@@ -236,9 +236,11 @@ class LuckyBannerDesignConfig {
     // Sabse bada tier-start jo multiplier se chhota/barabar ho aur
     // jiska server override ho; na ho to is tier ka apna start.
     Map<String, dynamic>? row;
+    int? rowStart;
     for (final start in luckyBannerTierStarts) {
       if (start <= multiplier! && tierOverrides.containsKey(start)) {
         row = tierOverrides[start];
+        rowStart = start;
       }
     }
     if (row == null && durationMs == null) return base;
@@ -275,8 +277,11 @@ class LuckyBannerDesignConfig {
           parseBannerColor(row['chip_text_color']) ?? base.chipTextColor,
       chipTextSize: _clampNum(row['chip_text_size'], base.chipTextSize, 8, 28),
       proColor: parseBannerColor(row['pro_color']) ?? base.proColor,
+      // Tier ki apni duration sirf usi tier par; upar wale tier
+      // par global duration, warna fallback.
       durationMs: _clampNum(
-        row['duration_ms'] ?? durationMs,
+        (rowStart == luckyBannerTierStarts[tier] ? row['duration_ms'] : null) ??
+            durationMs,
         base.durationMs.toDouble(),
         1000,
         15000,

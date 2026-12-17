@@ -12,9 +12,7 @@ void main() {
       final widgetSource = File(
         'lib/widgets/top_room_banner.dart',
       ).readAsStringSync();
-      final homeSource = File(
-        'lib/screens/home_shell.dart',
-      ).readAsStringSync();
+      final homeSource = File('lib/screens/home_shell.dart').readAsStringSync();
 
       // Every rocket level has its own banner design (Vinay,
       // 2026-11-22: "Rocket wale me har rocket ka alag banner hota
@@ -45,8 +43,8 @@ void main() {
       // hai to isme design bhi add kar ek dum simple mat rakh") —
       // ornate gold border, glossy highlight, ribbon fold + sparkle.
       // Gold border; Lucky win par tier hisab se mota hota hai.
-      expect(widgetSource, contains('luckyBorderColorForTier(luxuryTier)'));
-      expect(widgetSource, contains('luckyBorderWidthForTier(luxuryTier)'));
+      expect(widgetSource, contains('design?.borderColor'));
+      expect(widgetSource, contains('design?.borderWidth'));
       expect(widgetSource, contains('Icons.bookmark_rounded'));
       expect(widgetSource, contains('Icons.auto_awesome_rounded'));
       expect(widgetSource, contains('BoxShadow'));
@@ -55,10 +53,7 @@ void main() {
       expect(roomSource, contains('_topBannerQueue'));
       expect(roomSource, contains('_enqueueTopBanner'));
       expect(roomSource, contains('_showNextTopBanner'));
-      expect(
-        roomSource,
-        contains('Timer(const Duration(seconds: 4)'),
-      );
+      expect(roomSource, contains('Timer(const Duration(seconds: 4)'));
       // The banner hides when the queue is empty.
       expect(roomSource, contains('_currentTopBanner = null'));
 
@@ -93,7 +88,9 @@ void main() {
       expect(roomSource, contains('avatarUrl: entryAvatarKey.isEmpty'));
       expect(
         roomSource,
-        isNot(contains('gameBannerEnabled &&\n              (carEffectsEnabled')),
+        isNot(
+          contains('gameBannerEnabled &&\n              (carEffectsEnabled'),
+        ),
       );
       // Game Banner subtitle names the 2-line top banner's events.
       expect(
