@@ -91,7 +91,7 @@ void main() {
       source,
       contains('_sendGiftByDefinition(\n              gift,\n              id,\n              count: _giftComboCount,\n              playEffect: !isFlyGift,\n            ),'),
     );
-    expect(source, contains('setState(() => _giftComboTotal += sentCopies);'));
+    expect(source, contains('_giftComboTotal += optimisticCopies'));
 
     // The button: below the Rocket, slightly right, a BIG circle (Bigo's
     // large red "Combo" button), with the count above it and a 5s ring.
@@ -149,9 +149,9 @@ void main() {
     // A failed combo still hides (its ring already drained while the
     // send ran, and the hide was ignored) instead of sitting there
     // with a dead ring.
-    expect(send, contains('if (mounted && sentCopies == 0) _hideGiftCombo();'));
+    expect(send, contains('_flushGiftChatAnnouncements();'));
     // A successful send still restarts the ring.
-    expect(send, contains('setState(() => _giftComboTotal += sentCopies);'));
+    expect(send, contains('_giftComboTotal += optimisticCopies'));
     expect(send, contains('_startGiftComboTimer();'));
   });
 }

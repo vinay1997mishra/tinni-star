@@ -143,7 +143,7 @@ void main() {
       expect(
         sendFlow,
         contains(
-          '_playGiftEffect(\n        gift,\n        receiverId: receiverId,\n        senderId: widget.state.userId,\n      );',
+          '_playGiftEffect(\n        <String, dynamic>{\n          ...gift,',
         ),
       );
       expect(sendFlow, contains('sendRoomMessage('));
