@@ -1,10 +1,11 @@
 // Gift bada saaf dikhe (Mr. Wrong, 2026-12-18): screen overlay,
 // VIP0/black strip band, ek combo = ek chat card, 100 lagatar
-// Lucky tap x100, 100x+ win banner global sabhi rooms me.
+// Lucky tap x100, 100x-2000x win banner global sabhi rooms me.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tinnistar/screens/gift_jeevant.dart';
+import 'package:tinnistar/widgets/top_room_banner.dart';
 
 void main() {
   final room = File('lib/screens/room_screen.dart').readAsStringSync();
@@ -62,13 +63,49 @@ void main() {
     expect(room, contains('_queueGiftChatAnnouncement('));
   });
 
-  test('100x+ win banner global, Go, rang multiplier hisab se', () {
-    expect(room, contains('if (multiplier < 100) return;'));
-    expect(room, contains('_applyGlobalBanners'));
+  test('banner range final: 99 no, 100 yes, 2000 yes, 2001 no', () {
+    // Mr. Wrong final (2026-12-18): banner 100x se 2000x tak hi
+    // chalega; 100x se neeche nahi, 2000x se upar nahi.
+    expect(TopRoomBanner.luckyBannerInRange(99), isFalse);
+    expect(TopRoomBanner.luckyBannerInRange(100), isTrue);
+    expect(TopRoomBanner.luckyBannerInRange(2000), isTrue);
+    expect(TopRoomBanner.luckyBannerInRange(2001), isFalse);
+    expect(TopRoomBanner.luckyBannerInRange(0), isFalse);
+    expect(TopRoomBanner.luckyBannerInRange(null), isFalse);
+    // Rang range ke andar sensible: 100 laal-gulabi, 250
+    // baingani-gulabi, 500 se 2000 tak sunehra-laal.
+    expect(
+      TopRoomBanner.luckyGradientForMultiplier(100).first.toARGB32(),
+      0xFFD32F2F,
+    );
+    expect(
+      TopRoomBanner.luckyGradientForMultiplier(250).first.toARGB32(),
+      0xFF7B2FF7,
+    );
+    expect(
+      TopRoomBanner.luckyGradientForMultiplier(2000).first.toARGB32(),
+      0xFFFFB300,
+    );
+  });
+
+  test('100x-2000x win banner global, Go, rang multiplier hisab se', () {
+    // Teeno trigger ek hi range helper se: dusra room (global
+    // feed), isi room me dusra user, aur apna win.
+    expect(room, contains('!TopRoomBanner.luckyBannerInRange(itemMultiplier)'));
     expect(
       room,
-      contains("if (kind == 'lucky' && (itemMultiplier ?? 0) < 100) continue;"),
+      contains('if (!TopRoomBanner.luckyBannerInRange(multiplier)) return;'),
     );
+    expect(room, contains('TopRoomBanner.luckyBannerInRange(luckyMultiplier)'));
+    expect(banner, contains('multiplier >= 100 && multiplier <= 2000'));
+    expect(room, contains('_applyGlobalBanners'));
+    // Naam + Win coins + gift, DP, xN Times, Pro, Go ->
+    // Confirm/Cancel -> jeet wala room.
+    expect(room, contains(r'Win $winCoins by sending $giftName'));
+    expect(room, contains('avatarUrl:'));
+    expect(room, contains("'Enter this room?'"));
+    expect(room, contains("Text('Confirm')"));
+    expect(room, contains("Text('Cancel')"));
     expect(room, contains('priority: true'));
     expect(banner, contains('luckyGradientForMultiplier'));
     expect(banner, contains("Key('top-banner-go')"));

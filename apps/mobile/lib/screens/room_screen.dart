@@ -1089,16 +1089,20 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       // Skip this room's own events — they already arrive via the
       // room's gift events / Rocket launch / VIP entry paths.
       if (roomId == widget.room.id) continue;
-      // Global 100x+ Lucky banner (Mr. Wrong, 2026-12-18): kisi bhi
-      // room ka 100x+ win SABHI rooms me dikhega. Multiplier field
-      // na ho to text se parse; 100x se neeche lucky banner nahi.
+      // Global 100x-2000x Lucky banner (Mr. Wrong, 2026-12-18):
+      // kisi bhi room ka 100x-2000x win SABHI rooms me dikhega.
+      // Multiplier field na ho to text se parse; 100x se neeche
+      // aur 2000x se upar lucky banner nahi.
       final itemMultiplier =
           int.tryParse(item['multiplier']?.toString() ?? '') ??
           int.tryParse(
             RegExp(r'\((\d+)×\)').firstMatch(text)?.group(1) ?? '',
           ) ??
           int.tryParse(RegExp(r'x(\d+)').firstMatch(text)?.group(1) ?? '');
-      if (kind == 'lucky' && (itemMultiplier ?? 0) < 100) continue;
+      if (kind == 'lucky' &&
+          !TopRoomBanner.luckyBannerInRange(itemMultiplier)) {
+        continue;
+      }
       final bannerKind = switch (kind) {
         'rocket' => TopBannerKind.rocket,
         'gift' => TopBannerKind.gift,
@@ -1123,7 +1127,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             : (item['avatar_key']?.toString().isNotEmpty == true)
             ? widget.state.backend.fileUrl(item['avatar_key'].toString())
             : null,
-        priority: (itemMultiplier ?? 0) >= 100,
+        priority: TopRoomBanner.luckyBannerInRange(itemMultiplier),
       );
     }
   }
@@ -10286,7 +10290,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       'avatar_url': avatarUrl,
       'multiplier': multiplier,
     };
-    // 100x+ win banner sabse pehle (2026-12-18): queue me aage.
+    // 100x-2000x win banner sabse pehle (2026-12-18): queue me aage.
     if (priority) {
       _topBannerQueue.insert(0, banner);
     } else {
@@ -10357,10 +10361,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (winCoins <= 0) return;
     final multiplier =
         int.tryParse(event['lucky_multiplier']?.toString() ?? '') ?? 0;
-    // Upar wala bada banner sirf 100x+ win par (Mr. Wrong,
-    // 2026-12-18). 100x se neeche sirf counting strip + chat card
-    // (+ 5x se upar win orb). Har user ka 100x+ win sabko dikhega.
-    if (multiplier < 100) return;
+    // Upar wala bada banner sirf 100x-2000x win par (Mr. Wrong,
+    // 2026-12-18). 100x se neeche aur 2000x se upar sirf counting
+    // strip + chat card (+ 5x se upar win orb). Range ke andar
+    // har user ka win sabko dikhega.
+    if (!TopRoomBanner.luckyBannerInRange(multiplier)) return;
     // Top-of-room banner (Vinay, 2026-11-22): the Lucky win shows in
     // the same gift banner as the gift itself, not a separate banner.
     // The banner names the room ID and who received the gift (Vinay,
@@ -13135,8 +13140,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         multiplier: luckyMultiplier,
         winCoins: luckyWinCoins,
       );
-      // Apna 100x+ win bhi upar banner me (2026-12-18).
-      if (luckyMultiplier >= 100 && luckyWinCoins > 0) {
+      // Apna 100x-2000x win bhi upar banner me (2026-12-18).
+      if (TopRoomBanner.luckyBannerInRange(luckyMultiplier) &&
+          luckyWinCoins > 0) {
         _enqueueTopBanner(
           text:
               '${widget.state.displayName}\nWin $luckyWinCoins by sending ${gift['name'] ?? 'Gift'}',
@@ -13225,7 +13231,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         );
       }
       // Kaali win patti band (2026-12-18): success snackbar nahi,
-      // counting strip + chat card + (100x+) banner hi dikhega.
+      // counting strip + chat card + (100x-2000x) banner hi dikhega.
       // Ranking/level refresh debounce: 100 tap = 100 call nahi.
       _scheduleGiftRefresh();
       return true;

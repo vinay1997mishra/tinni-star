@@ -21,7 +21,7 @@ import 'level_medal.dart';
 /// few seconds; when the queue is empty the banner hides.
 ///
 /// A banner that names another room (a Rocket launch, big gift or
-/// 100x+ Lucky win elsewhere) is tappable — tapping it asks
+/// 100x-2000x Lucky win elsewhere) is tappable — tapping it asks
 /// "Enter this room?" (Cancel / Confirm, like Oyaar) and Confirm
 /// takes the user into that room. In-room banners and game-win
 /// banners (no room) are not tappable.
@@ -48,9 +48,17 @@ class TopRoomBanner extends StatelessWidget {
   /// its own banner design (Vinay, 2026-11-22).
   final int? rocketLevel;
 
-  /// Lucky multiplier (100x+ win banner, 2026-12-18): bada xN chip
-  /// aur multiplier hisab se rang.
+  /// Lucky multiplier (100x-2000x win banner, 2026-12-18): bada
+  /// xN chip aur multiplier hisab se rang.
   final int? multiplier;
+
+  /// Banner range final (Mr. Wrong, 2026-12-18): Lucky win kitne
+  /// bhi x ki ho sakti hai, lekin banner sirf 100x se 2000x tak
+  /// chalega. 100x se neeche banner nahi, 2000x se upar banner
+  /// nahi. Range ke andar har win ka banner sabhi rooms me global
+  /// (isi app ke andar, dusre app me nahi).
+  static bool luckyBannerInRange(int? multiplier) =>
+      multiplier != null && multiplier >= 100 && multiplier <= 2000;
 
   static List<Color> luckyGradientForMultiplier(int multiplier) {
     return switch (multiplier) {
@@ -140,10 +148,8 @@ class TopRoomBanner extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          // Sunehre pankh (100x+ win banner, video jaisa).
-          if (kind == TopBannerKind.lucky &&
-              multiplier != null &&
-              multiplier! >= 100)
+          // Sunehre pankh (100x-2000x win banner, video jaisa).
+          if (kind == TopBannerKind.lucky && luckyBannerInRange(multiplier))
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(painter: _GoldenWingsPainter()),
@@ -198,9 +204,7 @@ class TopRoomBanner extends StatelessWidget {
                   // bhi user name hoga aur uski dp bhi show hogi").
                   if (avatarUrl != null && avatarUrl!.isNotEmpty) ...[
                     CircleAvatar(
-                      radius: multiplier != null && multiplier! >= 100
-                          ? 17
-                          : 11,
+                      radius: luckyBannerInRange(multiplier) ? 17 : 11,
                       backgroundImage: NetworkImage(avatarUrl!),
                     ),
                     const SizedBox(width: 6),
@@ -236,7 +240,7 @@ class TopRoomBanner extends StatelessWidget {
                     size: 12,
                     color: Color(0xFFFFD700),
                   ),
-                  if (multiplier != null && multiplier! >= 100) ...[
+                  if (luckyBannerInRange(multiplier)) ...[
                     const SizedBox(width: 6),
                     Column(
                       mainAxisSize: MainAxisSize.min,
@@ -316,7 +320,7 @@ class TopRoomBanner extends StatelessWidget {
   }
 }
 
-/// Golden wings behind the 100x+ Lucky win banner.
+/// Golden wings behind the 100x-2000x Lucky win banner.
 class _GoldenWingsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
