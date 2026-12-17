@@ -18,7 +18,7 @@ void main() {
     expect(room, contains('_jeevantEffects'));
     expect(room, contains('multiplier <= 5'));
     expect(jeevant, contains('milestones'));
-    expect(jeevant, contains("'+$coins'".replaceAll(r'$coins', r'$coins')));
+    expect(jeevant, contains(r"'+$coins'"));
   });
 
   test('parallel gift, lucky 20 percent', () {
