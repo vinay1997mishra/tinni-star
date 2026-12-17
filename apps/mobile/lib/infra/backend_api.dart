@@ -92,16 +92,16 @@ class BackendApi {
   static HttpClient get _client {
     final existing = _sharedClient;
     if (existing != null) return existing;
-    final client = HttpClient();
+    final shared = HttpClient();
     try {
       // 100 gift / 30 sec (2026-12-18): default 6 connection par
       // lagatar combo queue me atak jata tha; 32 parallel rakho.
-      client.maxConnectionsPerHost = 32;
-      client.idleTimeout = const Duration(seconds: 30);
+      shared.maxConnectionsPerHost = 32;
+      shared.idleTimeout = const Duration(seconds: 30);
     } catch (_) {
       // Test fakes may not implement the setters.
     }
-    return _sharedClient = client;
+    return _sharedClient = shared;
   }
 
   // The backend address is stored in fragments (see hidden_url.dart)
