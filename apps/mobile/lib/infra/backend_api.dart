@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/hidden_url.dart';
 import 'backend_http.dart';
+import 'bundled_lucky_gifts.dart';
 
 class BackendApi {
   const BackendApi();
@@ -1781,14 +1782,13 @@ class BackendApi {
     return value?['ok'] == true;
   }
 
-  // Gift disk cache (Tinni, 2026-12-07): the catalog is cached on the phone
-  // disk (SharedPreferences) so the Gift Box opens instantly with no server
-  // round-trip. The server is only consulted in the background: the
-  // lightweight catalog-meta endpoint returns the SHA-256 version, and a
-  // full fetch happens only when the version changed or the cache is empty.
-  // Server fail + disk cache -> disk cache. Server fail + empty disk ->
-  // empty list (the old featured fallback went away with the 384-gift
-  // removal, so there is no local list left to resurrect).
+  // Gift catalog (Tinni): bundled Lucky gifts first, turant, bina
+  // server wait (Mr. Wrong, 2026-12-18 — Lucky app ke andar, bade
+  // Normal server se). Disk cache (2026-12-07) uske upar merge
+  // hota hai; server sirf peeche consult hota hai (catalog-meta
+  // version badle ya cache khali ho to full fetch), taaki naye
+  // server gift aur bade Normal gift judte rahein. Server fail
+  // ho tab bhi bundled Lucky hamesha dikhega.
   static const String _giftCatalogJsonKey = 'gift_catalog_json';
   static const String _giftCatalogHashKey = 'gift_catalog_hash';
   static const String _giftCatalogUserKey = 'gift_catalog_user';
@@ -1798,17 +1798,12 @@ class BackendApi {
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final cached = _readDiskCatalog(prefs, userId);
-    if (cached != null) {
-      // Instant from disk; refresh in the background without blocking UI.
-      unawaited(_refreshCatalogInBackground(userId));
-      return cached;
-    }
-    final fresh = await _fetchCatalog(userId);
-    if (fresh != null) {
-      await _saveDiskCatalog(prefs, userId, fresh.$1, fresh.$2);
-      return fresh.$1;
-    }
-    return const <Map<String, dynamic>>[];
+    // Bundled Lucky pehle turant (first open par bhi server ka
+    // wait nahi); disk/server rows merge me baad me judte hain.
+    // Refresh peeche chalta hai — naye server gift agle open par
+    // dikhenge, Lucky kabhi atakta nahi.
+    unawaited(_refreshCatalogInBackground(userId));
+    return mergeGiftCatalog(cached ?? const <Map<String, dynamic>>[]);
   }
 
   /// Lightweight version check (GET /api/gifts/catalog-meta). Null on any

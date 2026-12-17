@@ -4464,21 +4464,26 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     List<Map<String, dynamic>> catalog = _giftCatalogCache;
     if (widget.state.backendConnected) {
       unawaited(widget.state.refreshWallet(notify: false));
-      if (catalog.isEmpty) {
-        try {
-          catalog = await widget.state.backend.giftCatalog(
-            userId: widget.state.userId,
-          );
-          if (catalog.isNotEmpty) _giftCatalogCache = catalog;
-        } catch (_) {
-          catalog = <Map<String, dynamic>>[];
-        }
-      } else {
-        unawaited(_prefetchGiftCatalog());
+      // Bundled Lucky + disk merge turant (2026-12-18): giftCatalog
+      // ab network ka wait nahi karta — Lucky app ke andar se,
+      // bade Normal disk/server merge se. Har open par taaza
+      // local merge padho taaki peeche aaye naye server gift
+      // jud jayein.
+      try {
+        catalog = await widget.state.backend.giftCatalog(
+          userId: widget.state.userId,
+        );
+        if (catalog.isNotEmpty) _giftCatalogCache = catalog;
+      } catch (_) {
+        if (catalog.isEmpty) catalog = <Map<String, dynamic>>[];
       }
       // Prefetch tile art into the permanent disk cache in the
       // background so every tile shows instantly next time.
+      // Bundled Lucky art app me hai — dobara download nahi.
       for (final item in catalog.take(48)) {
+        if ((item['local_asset']?.toString().trim() ?? '').isNotEmpty) {
+          continue;
+        }
         final key = item['asset_key']?.toString().trim() ?? '';
         if (key.isNotEmpty) {
           unawaited(GiftMediaCache.instance.fileFor(widget.state.backend, key));
