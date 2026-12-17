@@ -103,7 +103,7 @@ class TopRoomBanner extends StatelessWidget {
         const Color(0xFFD32F2F),
         const Color(0xFFFFD700),
       ],
-      8 => [const Color(0xFF311B92), const Color(0xFFE91E63)],
+      8 => [const Color(0xFF4527A0), const Color(0xFFE91E63)],
       7 => [const Color(0xFF6A1B9A), const Color(0xFFFFD700)],
       6 => [const Color(0xFF7B2FF7), const Color(0xFFFFB300)],
       5 => [const Color(0xFFC2185B), const Color(0xFF7B2FF7)],
