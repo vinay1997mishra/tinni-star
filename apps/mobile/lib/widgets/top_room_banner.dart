@@ -56,7 +56,7 @@ class TopRoomBanner extends StatelessWidget {
     return switch (multiplier) {
       >= 500 => [const Color(0xFFFFB300), const Color(0xFFD32F2F)],
       >= 250 => [const Color(0xFF7B2FF7), const Color(0xFFE91E63)],
-      _ => [const Color(0xFFD32F2F), const Color(0xFFFF8F00)],
+      _ => [const Color(0xFFD32F2F), const Color(0xFFE91E63)],
     };
   }
 
@@ -140,6 +140,15 @@ class TopRoomBanner extends StatelessWidget {
       ),
       child: Stack(
         children: [
+          // Sunehre pankh (100x+ win banner, video jaisa).
+          if (kind == TopBannerKind.lucky &&
+              multiplier != null &&
+              multiplier! >= 100)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(painter: _GoldenWingsPainter()),
+              ),
+            ),
           // Glossy highlight at the top (ribbon shine).
           Positioned(
             top: 0,
@@ -189,7 +198,9 @@ class TopRoomBanner extends StatelessWidget {
                   // bhi user name hoga aur uski dp bhi show hogi").
                   if (avatarUrl != null && avatarUrl!.isNotEmpty) ...[
                     CircleAvatar(
-                      radius: 11,
+                      radius: multiplier != null && multiplier! >= 100
+                          ? 17
+                          : 11,
                       backgroundImage: NetworkImage(avatarUrl!),
                     ),
                     const SizedBox(width: 6),
@@ -227,24 +238,48 @@ class TopRoomBanner extends StatelessWidget {
                   ),
                   if (multiplier != null && multiplier! >= 100) ...[
                     const SizedBox(width: 6),
-                    Container(
-                      key: const Key('top-banner-multiplier'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFD700),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        'x$multiplier',
-                        style: const TextStyle(
-                          color: Color(0xFF8B0000),
-                          fontWeight: FontWeight.w900,
-                          fontSize: 14,
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          key: const Key('top-banner-multiplier'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFD700),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'x$multiplier Times',
+                            style: const TextStyle(
+                              color: Color(0xFF8B0000),
+                              fontWeight: FontWeight.w900,
+                              fontSize: 14,
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 2),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF6A1B9A),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            'Pro',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 9,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                   if (onTap != null) ...[
@@ -279,4 +314,35 @@ class TopRoomBanner extends StatelessWidget {
     if (onTap == null) return content;
     return GestureDetector(onTap: onTap, child: content);
   }
+}
+
+/// Golden wings behind the 100x+ Lucky win banner.
+class _GoldenWingsPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFFFFD700).withValues(alpha: 0.55)
+      ..style = PaintingStyle.fill;
+    for (final side in const [-1.0, 1.0]) {
+      final cx = side < 0 ? 6.0 : size.width - 6;
+      for (var i = 0; i < 4; i++) {
+        final y = size.height * (0.25 + i * 0.18);
+        final len = 34.0 - i * 5;
+        final path = Path()
+          ..moveTo(cx, y)
+          ..quadraticBezierTo(
+            cx + side * len,
+            y - 8,
+            cx + side * (len + 8),
+            y + 3,
+          )
+          ..quadraticBezierTo(cx + side * len * 0.5, y + 6, cx, y + 5)
+          ..close();
+        canvas.drawPath(path, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GoldenWingsPainter old) => false;
 }

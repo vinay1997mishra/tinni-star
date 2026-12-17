@@ -73,6 +73,13 @@ void main() {
     expect(banner, contains('luckyGradientForMultiplier'));
     expect(banner, contains("Key('top-banner-go')"));
     expect(banner, contains("Key('top-banner-multiplier')"));
-    expect(banner, contains("'x\$multiplier'"));
+    expect(banner, contains("'x\$multiplier Times'"));
+    expect(banner, contains('_GoldenWingsPainter'));
+    expect(banner, contains("'Pro'"));
+    // 100 gift / 30 sec: parallel connection + chhota show cycle,
+    // har gift alag dikhe, queue peeche na atke.
+    final backend = File('lib/infra/backend_api.dart').readAsStringSync();
+    expect(backend, contains('maxConnectionsPerHost = 32'));
+    expect(room, contains('isDragon ? 3000 : 900'));
   });
 }

@@ -89,7 +89,11 @@ class BackendApi {
   /// on every 4s/5s/8s poll. Created lazily so tests that never hit
   /// the network never open one.
   static HttpClient? _sharedClient;
-  static HttpClient get _client => _sharedClient ??= HttpClient();
+  static HttpClient get _client => _sharedClient ??= HttpClient()
+    // 100 gift / 30 sec (2026-12-18): default 6 connection par
+    // lagatar combo queue me atak jata tha; 32 parallel rakho.
+    ..maxConnectionsPerHost = 32
+    ..idleTimeout = const Duration(seconds: 30);
 
   // The backend address is stored in fragments (see hidden_url.dart)
   // so it never appears as a readable URL anywhere in the app. It is

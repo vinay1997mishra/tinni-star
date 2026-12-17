@@ -74,14 +74,13 @@ void main() {
       // Every event joins the queue: gift sends (Lucky Bag too),
       // Lucky wins, Rocket launches, VIP entries.
       expect(roomSource, contains("'🎁 \$senderName sent"));
-      expect(roomSource, contains("'🎉 \$senderName won"));
+      expect(roomSource, contains("'$senderName\\nWin $winCoins by sending"));
       expect(roomSource, contains("'🚀 Rocket Lv.\$level launched"));
       expect(roomSource, contains("'👑 \$entryName (VIP\$entryVipLevel)"));
 
       // The Lucky win banner names who received the gift and the
       // room ID (Vinay, 2026-11-22 13:38 IST).
-      expect(roomSource, contains('for \$receiverName in \${widget.room.name}'));
-      expect(roomSource, contains('(Room ID: \${widget.room.id})'));
+      expect(roomSource, contains('Win \$winCoins by sending \$giftName'));
 
       // The VIP entry banner is the entry effect banner (Vinay,
       // 2026-11-22 13:43 IST: "Entry effect wala banner hi to hai")

@@ -277,7 +277,7 @@ void main() {
     // sees the win when the gift plays.
     expect(room, contains('void _showLuckyWinAnnouncement('));
     expect(room, contains("event['lucky_win_coins']"));
-    expect(room, contains('won \$winCoins coins on a Lucky \$giftName'));
+    expect(room, contains('Win \$winCoins by sending \$giftName'));
     expect(room, contains('_showLuckyWinAnnouncement(\n          event,'));
     expect(
       room,

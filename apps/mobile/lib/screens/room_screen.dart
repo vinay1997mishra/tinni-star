@@ -10238,7 +10238,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // the effect lives 3.2s in total, not 2.2s.
     final dragonEffect = _isDragonGift(gift);
     giftEffectTimer = Timer(
-      Duration(milliseconds: dragonEffect ? 3200 : 2200),
+      Duration(milliseconds: dragonEffect ? 3200 : 1400),
       () {
         if (!mounted) return;
         setState(() {
@@ -10367,7 +10367,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // 2026-11-22 13:38 IST: "Lucky gift per room id aur kisko mile ye
     // kyu nhi likha").
     final luckyText =
-        '🎉 $senderName won $winCoins coins on a Lucky $giftName (${multiplier}×) for $receiverName in ${widget.room.name} (Room ID: ${widget.room.id})!';
+        '$senderName\nWin $winCoins by sending $giftName';
     final senderAvatarKey =
         event['sender_avatar_key']?.toString().trim() ??
         _giftReceiverAvatar(event['sender_user_id']?.toString() ?? '') ??
@@ -10430,7 +10430,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       child: TweenAnimationBuilder<double>(
         key: ValueKey<int>(giftEffectSequence),
         tween: Tween<double>(begin: 0, end: 1),
-        duration: Duration(milliseconds: isDragon ? 3000 : 1450),
+        duration: Duration(milliseconds: isDragon ? 3000 : 900),
         curve: Curves.easeOutCubic,
         builder: (context, value, child) {
           // Small gifts (Vinay, 2026-11-22): the gift goes to the
@@ -10439,7 +10439,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           // tween stays at the centre (pop-in only); flight starts
           // after that. Dragons hold longer: 2 of the 3 seconds in
           // the centre, wings flapping, then 1 second to the DP.
-          final holdEnd = isDragon ? 0.67 : 0.45;
+          final holdEnd = isDragon ? 0.67 : 0.55;
           final flight = value < holdEnd
               ? 0.0
               : ((value - holdEnd) / (1 - holdEnd)).clamp(0.0, 1.0).toDouble();
@@ -12982,7 +12982,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         e['win_coins'] = winCoins;
       }
     }
-    if (mounted) setState(() {});
+    if (mounted && multiplier > 5) setState(() {});
   }
 
   void _scheduleGiftRefresh() {
@@ -13139,7 +13139,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       if (luckyMultiplier >= 100 && luckyWinCoins > 0) {
         _enqueueTopBanner(
           text:
-              '🎉 ${widget.state.displayName} won $luckyWinCoins coins on a Lucky ${gift['name'] ?? 'Gift'} (${luckyMultiplier}×) for $receiverId in ${widget.room.name} (Room ID: ${widget.room.id})!',
+              '${widget.state.displayName}\nWin $luckyWinCoins by sending ${gift['name'] ?? 'Gift'}',
           key: 'lucky:${committedEventId.isNotEmpty ? committedEventId : '$giftId:$receiverId:${DateTime.now().millisecondsSinceEpoch}'}',
           kind: TopBannerKind.lucky,
           multiplier: luckyMultiplier,
