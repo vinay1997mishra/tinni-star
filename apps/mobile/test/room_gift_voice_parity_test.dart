@@ -146,7 +146,7 @@ void main() {
           '_playGiftEffect(\n        <String, dynamic>{\n          ...gift,',
         ),
       );
-      expect(sendFlow, contains('sendRoomMessage('));
+      expect(sendFlow, contains('_queueGiftChatAnnouncement('));
       expect(
         source,
         contains(
