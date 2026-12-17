@@ -60,51 +60,73 @@ class TopRoomBanner extends StatelessWidget {
   static bool luckyBannerInRange(int? multiplier) =>
       multiplier != null && multiplier >= 100 && multiplier <= 2000;
 
-  /// Luxury tier (Mr. Wrong, 2026-12-18): "har banne winn ke sath
-  /// luxury hota jayega" — win jitni badi, banner utna luxury.
-  /// 100-249 aam sunehra, 250-499 zyada chamak/pankh, 500-999 aur
-  /// luxury rang/glow, 1000-1999 premium, 2000 sabse luxury.
+  /// Luxury tier FINAL (Mr. Wrong, 2026-12-18): "har banne winn
+  /// ke sath luxury hota jayega" — tier seema 100, 200, 300, 400,
+  /// 500, 750, 1000, 1250, 1500, 2000. Har tier par banner pehle
+  /// se zyada luxury rang/chamak/pankh, 2000 sabse luxury.
   /// Range se bahar -1 (banner hi nahi chalega).
+  static const List<int> luckyLuxuryTierStarts = [
+    100,
+    200,
+    300,
+    400,
+    500,
+    750,
+    1000,
+    1250,
+    1500,
+    2000,
+  ];
+
   static int luckyLuxuryTier(int? multiplier) {
     if (!luckyBannerInRange(multiplier)) return -1;
     return switch (multiplier!) {
-      >= 2000 => 4,
-      >= 1000 => 3,
-      >= 500 => 2,
-      >= 250 => 1,
+      >= 2000 => 9,
+      >= 1500 => 8,
+      >= 1250 => 7,
+      >= 1000 => 6,
+      >= 750 => 5,
+      >= 500 => 4,
+      >= 400 => 3,
+      >= 300 => 2,
+      >= 200 => 1,
       _ => 0,
     };
   }
 
-  /// Har tier ka rang alag saaf dikhe: sunehra -> gulabi-baingani
-  /// -> laal-sunehra -> baingani-sunehra premium -> 2000 par
-  /// teen-rang sabse luxury.
+  /// Har tier ka rang alag saaf dikhe: aam sunehra se shuru, har
+  /// tier par gehra/chamkeela, 2000 par teen-rang sabse luxury.
   static List<Color> luckyGradientForMultiplier(int multiplier) {
     return switch (luckyLuxuryTier(multiplier)) {
-      4 => [
+      9 => [
         const Color(0xFF311B92),
         const Color(0xFFD32F2F),
         const Color(0xFFFFD700),
       ],
-      3 => [const Color(0xFF6A1B9A), const Color(0xFFFFB300)],
-      2 => [const Color(0xFFD32F2F), const Color(0xFFFF8F00)],
-      1 => [const Color(0xFFE91E63), const Color(0xFF7B2FF7)],
+      8 => [const Color(0xFF311B92), const Color(0xFFE91E63)],
+      7 => [const Color(0xFF6A1B9A), const Color(0xFFFFD700)],
+      6 => [const Color(0xFF7B2FF7), const Color(0xFFFFB300)],
+      5 => [const Color(0xFFC2185B), const Color(0xFF7B2FF7)],
+      4 => [const Color(0xFFD32F2F), const Color(0xFFFF8F00)],
+      3 => [const Color(0xFFE91E63), const Color(0xFFAD1457)],
+      2 => [const Color(0xFFFF8F00), const Color(0xFFE91E63)],
+      1 => [const Color(0xFFFFB300), const Color(0xFFF4511E)],
       _ => [const Color(0xFFFFC94D), const Color(0xFFE65100)],
     };
   }
 
   /// Tier badhne par kinara mota + glow bada: luxury saaf badhe.
-  static double luckyBorderWidthForTier(int tier) => 2.0 + tier * 0.5;
+  static double luckyBorderWidthForTier(int tier) => 2.0 + tier * 0.25;
 
-  static double luckyGlowBlurForTier(int tier) => 6.0 + tier * 4.0;
+  static double luckyGlowBlurForTier(int tier) => 6.0 + tier * 2.0;
 
   static Color luckyBorderColorForTier(int tier) => switch (tier) {
-    4 => const Color(0xFFFFF3C4),
-    3 => const Color(0xFFFFE082),
+    >= 8 => const Color(0xFFFFF3C4),
+    >= 6 => const Color(0xFFFFE082),
     _ => const Color(0xFFFFD700),
   };
 
-  /// Pankh bhi tier ke saath badhen: 3 -> 7 pankh.
+  /// Pankh bhi har tier ke saath badhen: 3 -> 12 pankh.
   static int luckyWingFeathersForTier(int tier) => 3 + tier;
 
   /// Avatar image URL to show at the left (VIP entry banner, Vinay
@@ -191,7 +213,7 @@ class TopRoomBanner extends StatelessWidget {
             color: luxuryTier >= 0
                 ? luckyBorderColorForTier(
                     luxuryTier,
-                  ).withValues(alpha: 0.35 + luxuryTier * 0.12)
+                  ).withValues(alpha: 0.3 + luxuryTier * 0.05)
                 : Colors.black.withOpacity(0.45),
             blurRadius: luxuryTier >= 0 ? luckyGlowBlurForTier(luxuryTier) : 6,
             offset: const Offset(0, 2),
@@ -291,7 +313,7 @@ class TopRoomBanner extends StatelessWidget {
                   // Sparkle at the right end; tier ke saath bada.
                   Icon(
                     Icons.auto_awesome_rounded,
-                    size: luxuryTier >= 0 ? 12.0 + luxuryTier * 2 : 12,
+                    size: luxuryTier >= 0 ? 12.0 + luxuryTier : 12,
                     color: const Color(0xFFFFD700),
                   ),
                   if (luckyBannerInRange(multiplier)) ...[
@@ -314,7 +336,7 @@ class TopRoomBanner extends StatelessWidget {
                             style: TextStyle(
                               color: const Color(0xFF8B0000),
                               fontWeight: FontWeight.w900,
-                              fontSize: 14.0 + luxuryTier,
+                              fontSize: 14.0 + luxuryTier * 0.5,
                             ),
                           ),
                         ),
@@ -385,13 +407,13 @@ class _GoldenWingsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final feathers = TopRoomBanner.luckyWingFeathersForTier(tier);
     final paint = Paint()
-      ..color = const Color(0xFFFFD700).withValues(alpha: 0.4 + tier * 0.1)
+      ..color = const Color(0xFFFFD700).withValues(alpha: 0.35 + tier * 0.05)
       ..style = PaintingStyle.fill;
     for (final side in const [-1.0, 1.0]) {
       final cx = side < 0 ? 6.0 : size.width - 6;
       for (var i = 0; i < feathers; i++) {
         final y = size.height * (0.15 + i * (0.7 / feathers));
-        final len = 30.0 + tier * 4 - i * 3;
+        final len = 28.0 + tier * 2 - i * 2;
         final path = Path()
           ..moveTo(cx, y)
           ..quadraticBezierTo(

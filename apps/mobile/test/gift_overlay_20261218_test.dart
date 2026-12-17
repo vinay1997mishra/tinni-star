@@ -72,46 +72,49 @@ void main() {
     expect(TopRoomBanner.luckyBannerInRange(2001), isFalse);
     expect(TopRoomBanner.luckyBannerInRange(0), isFalse);
     expect(TopRoomBanner.luckyBannerInRange(null), isFalse);
-    // Luxury tiers (Mr. Wrong, 2026-12-18): har badi win ke saath
-    // banner aur luxury. Tier seema saaf: 100-249 / 250-499 /
-    // 500-999 / 1000-1999 / 2000 sabse luxury; bahar koi tier nahi.
+    // Luxury tiers FINAL (Mr. Wrong, 2026-12-18): seema 100, 200,
+    // 300, 400, 500, 750, 1000, 1250, 1500, 2000 — har tier pehle
+    // se zyada luxury, 2000 sabse luxury; bahar koi tier nahi.
+    expect(TopRoomBanner.luckyLuxuryTierStarts, [
+      100,
+      200,
+      300,
+      400,
+      500,
+      750,
+      1000,
+      1250,
+      1500,
+      2000,
+    ]);
     expect(TopRoomBanner.luckyLuxuryTier(99), -1);
-    expect(TopRoomBanner.luckyLuxuryTier(100), 0);
-    expect(TopRoomBanner.luckyLuxuryTier(249), 0);
-    expect(TopRoomBanner.luckyLuxuryTier(250), 1);
-    expect(TopRoomBanner.luckyLuxuryTier(499), 1);
-    expect(TopRoomBanner.luckyLuxuryTier(500), 2);
-    expect(TopRoomBanner.luckyLuxuryTier(999), 2);
-    expect(TopRoomBanner.luckyLuxuryTier(1000), 3);
-    expect(TopRoomBanner.luckyLuxuryTier(1999), 3);
-    expect(TopRoomBanner.luckyLuxuryTier(2000), 4);
+    const starts = [100, 200, 300, 400, 500, 750, 1000, 1250, 1500, 2000];
+    for (var tier = 0; tier < starts.length; tier++) {
+      expect(TopRoomBanner.luckyLuxuryTier(starts[tier]), tier);
+      if (tier > 0) {
+        expect(TopRoomBanner.luckyLuxuryTier(starts[tier] - 1), tier - 1);
+      }
+    }
+    expect(TopRoomBanner.luckyLuxuryTier(1999), 8);
     expect(TopRoomBanner.luckyLuxuryTier(2001), -1);
     expect(TopRoomBanner.luckyLuxuryTier(null), -1);
-    // Har tier ka rang alag: aam sunehra, gulabi-baingani,
-    // laal-sunehra, baingani-sunehra premium, 2000 teen-rang.
+    // Har tier ka pehla rang alag, 2000 teen-rang sabse luxury.
+    final firsts = {
+      for (final start in starts)
+        TopRoomBanner.luckyGradientForMultiplier(start).first.toARGB32(),
+    };
+    expect(firsts.length, starts.length);
     expect(
       TopRoomBanner.luckyGradientForMultiplier(100).first.toARGB32(),
       0xFFFFC94D,
-    );
-    expect(
-      TopRoomBanner.luckyGradientForMultiplier(250).first.toARGB32(),
-      0xFFE91E63,
-    );
-    expect(
-      TopRoomBanner.luckyGradientForMultiplier(500).first.toARGB32(),
-      0xFFD32F2F,
-    );
-    expect(
-      TopRoomBanner.luckyGradientForMultiplier(1000).first.toARGB32(),
-      0xFF6A1B9A,
     );
     expect(TopRoomBanner.luckyGradientForMultiplier(2000).length, 3);
     expect(
       TopRoomBanner.luckyGradientForMultiplier(2000).last.toARGB32(),
       0xFFFFD700,
     );
-    // Kinara, glow aur pankh tier ke saath badhen.
-    for (var tier = 0; tier < 4; tier++) {
+    // Kinara, glow aur pankh har tier ke saath badhen.
+    for (var tier = 0; tier < 9; tier++) {
       expect(
         TopRoomBanner.luckyBorderWidthForTier(tier + 1),
         greaterThan(TopRoomBanner.luckyBorderWidthForTier(tier)),
@@ -126,7 +129,7 @@ void main() {
       );
     }
     expect(TopRoomBanner.luckyWingFeathersForTier(0), 3);
-    expect(TopRoomBanner.luckyWingFeathersForTier(4), 7);
+    expect(TopRoomBanner.luckyWingFeathersForTier(9), 12);
   });
 
   test('100x-2000x win banner global, Go, rang multiplier hisab se', () {

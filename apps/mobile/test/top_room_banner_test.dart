@@ -44,7 +44,9 @@ void main() {
       // Ribbon-style banner (Vinay, 2026-11-22: "Thoda rebbon benner
       // hai to isme design bhi add kar ek dum simple mat rakh") —
       // ornate gold border, glossy highlight, ribbon fold + sparkle.
-      expect(widgetSource, contains('Color(0xFFFFD700), width: 2'));
+      // Gold border; Lucky win par tier hisab se mota hota hai.
+      expect(widgetSource, contains('luckyBorderColorForTier(luxuryTier)'));
+      expect(widgetSource, contains('luckyBorderWidthForTier(luxuryTier)'));
       expect(widgetSource, contains('Icons.bookmark_rounded'));
       expect(widgetSource, contains('Icons.auto_awesome_rounded'));
       expect(widgetSource, contains('BoxShadow'));
