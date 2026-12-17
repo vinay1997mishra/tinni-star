@@ -74,7 +74,7 @@ void main() {
       // Every event joins the queue: gift sends (Lucky Bag too),
       // Lucky wins, Rocket launches, VIP entries.
       expect(roomSource, contains("'🎁 \$senderName sent"));
-      expect(roomSource, contains("'$senderName\\nWin $winCoins by sending"));
+      expect(roomSource, contains(r'$senderName\nWin $winCoins by sending'));
       expect(roomSource, contains("'🚀 Rocket Lv.\$level launched"));
       expect(roomSource, contains("'👑 \$entryName (VIP\$entryVipLevel)"));
 
