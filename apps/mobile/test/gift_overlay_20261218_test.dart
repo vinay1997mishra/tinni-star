@@ -72,20 +72,61 @@ void main() {
     expect(TopRoomBanner.luckyBannerInRange(2001), isFalse);
     expect(TopRoomBanner.luckyBannerInRange(0), isFalse);
     expect(TopRoomBanner.luckyBannerInRange(null), isFalse);
-    // Rang range ke andar sensible: 100 laal-gulabi, 250
-    // baingani-gulabi, 500 se 2000 tak sunehra-laal.
+    // Luxury tiers (Mr. Wrong, 2026-12-18): har badi win ke saath
+    // banner aur luxury. Tier seema saaf: 100-249 / 250-499 /
+    // 500-999 / 1000-1999 / 2000 sabse luxury; bahar koi tier nahi.
+    expect(TopRoomBanner.luckyLuxuryTier(99), -1);
+    expect(TopRoomBanner.luckyLuxuryTier(100), 0);
+    expect(TopRoomBanner.luckyLuxuryTier(249), 0);
+    expect(TopRoomBanner.luckyLuxuryTier(250), 1);
+    expect(TopRoomBanner.luckyLuxuryTier(499), 1);
+    expect(TopRoomBanner.luckyLuxuryTier(500), 2);
+    expect(TopRoomBanner.luckyLuxuryTier(999), 2);
+    expect(TopRoomBanner.luckyLuxuryTier(1000), 3);
+    expect(TopRoomBanner.luckyLuxuryTier(1999), 3);
+    expect(TopRoomBanner.luckyLuxuryTier(2000), 4);
+    expect(TopRoomBanner.luckyLuxuryTier(2001), -1);
+    expect(TopRoomBanner.luckyLuxuryTier(null), -1);
+    // Har tier ka rang alag: aam sunehra, gulabi-baingani,
+    // laal-sunehra, baingani-sunehra premium, 2000 teen-rang.
     expect(
       TopRoomBanner.luckyGradientForMultiplier(100).first.toARGB32(),
-      0xFFD32F2F,
+      0xFFFFC94D,
     );
     expect(
       TopRoomBanner.luckyGradientForMultiplier(250).first.toARGB32(),
-      0xFF7B2FF7,
+      0xFFE91E63,
     );
     expect(
-      TopRoomBanner.luckyGradientForMultiplier(2000).first.toARGB32(),
-      0xFFFFB300,
+      TopRoomBanner.luckyGradientForMultiplier(500).first.toARGB32(),
+      0xFFD32F2F,
     );
+    expect(
+      TopRoomBanner.luckyGradientForMultiplier(1000).first.toARGB32(),
+      0xFF6A1B9A,
+    );
+    expect(TopRoomBanner.luckyGradientForMultiplier(2000).length, 3);
+    expect(
+      TopRoomBanner.luckyGradientForMultiplier(2000).last.toARGB32(),
+      0xFFFFD700,
+    );
+    // Kinara, glow aur pankh tier ke saath badhen.
+    for (var tier = 0; tier < 4; tier++) {
+      expect(
+        TopRoomBanner.luckyBorderWidthForTier(tier + 1),
+        greaterThan(TopRoomBanner.luckyBorderWidthForTier(tier)),
+      );
+      expect(
+        TopRoomBanner.luckyGlowBlurForTier(tier + 1),
+        greaterThan(TopRoomBanner.luckyGlowBlurForTier(tier)),
+      );
+      expect(
+        TopRoomBanner.luckyWingFeathersForTier(tier + 1),
+        greaterThan(TopRoomBanner.luckyWingFeathersForTier(tier)),
+      );
+    }
+    expect(TopRoomBanner.luckyWingFeathersForTier(0), 3);
+    expect(TopRoomBanner.luckyWingFeathersForTier(4), 7);
   });
 
   test('100x-2000x win banner global, Go, rang multiplier hisab se', () {
