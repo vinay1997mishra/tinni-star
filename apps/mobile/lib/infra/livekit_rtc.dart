@@ -8,6 +8,7 @@ import 'package:livekit_client/livekit_client.dart';
 import '../ui/tinni_style.dart';
 import 'backend_api.dart';
 import 'backend_http.dart';
+import 'crash_reporter.dart';
 import 'realtime.dart';
 
 /// LiveKit RTC adapter — the only voice provider in Tinni Star
@@ -129,6 +130,11 @@ class LiveKitRtcAdapter implements RtcAdapter {
       _scheduleRenewal(credentials['expires_in']);
     } catch (_) {
       _state = RtcConnectionState.failed;
+      unawaited(CrashReporter.reportProblem(
+        type: 'voice_join_fail',
+        route: '/room',
+        roomId: _roomId,
+      ));
       await _destroyRoom();
       rethrow;
     }
@@ -136,7 +142,21 @@ class LiveKitRtcAdapter implements RtcAdapter {
 
   Future<void> _connectRoom(String token) async {
     final room = Room(
-      roomOptions: const RoomOptions(adaptiveStream: true, dynacast: true),
+      roomOptions: const RoomOptions(
+        adaptiveStream: true,
+        dynacast: true,
+        // Background noise (Mr. Wrong, 2026-12-19): shor hatana,
+        // goonj band, awaaz barabar aur typing ka shor — sab pakka
+        // on, SDK ke bharose chhoda nahi. Phone par jo hissa chale
+        // wahi lagega, baki chup chaap chhod diya jata hai.
+        defaultAudioCaptureOptions: AudioCaptureOptions(
+          noiseSuppression: true,
+          echoCancellation: true,
+          autoGainControl: true,
+          voiceIsolation: true,
+          typingNoiseDetection: true,
+        ),
+      ),
     );
     _room = room;
     _subscribeEvents(room);
@@ -154,6 +174,11 @@ class LiveKitRtcAdapter implements RtcAdapter {
     listener.on<RoomDisconnectedEvent>((_) {
       if (_leaving || _disposed) return;
       _state = RtcConnectionState.failed;
+      unawaited(CrashReporter.reportProblem(
+        type: 'voice_break',
+        route: '/room',
+        roomId: _roomId,
+      ));
       _notifyMediaChanged();
     });
     listener.on<ParticipantConnectedEvent>((_) {
@@ -291,7 +316,16 @@ class LiveKitRtcAdapter implements RtcAdapter {
       // a fresh token and retry the publish before giving up
       // (2026-12-13 auto-mute fix). The guard stops retry loops:
       // refreshToken() itself may call back into setMicPublished.
-      if (!enabled || _micPublishRetryInProgress) rethrow;
+      if (!enabled || _micPublishRetryInProgress) {
+        if (enabled) {
+          unawaited(CrashReporter.reportProblem(
+            type: 'mic_fail',
+            route: '/room',
+            roomId: _roomId,
+          ));
+        }
+        rethrow;
+      }
       _micPublishRetryInProgress = true;
       try {
         await refreshToken();
@@ -299,6 +333,13 @@ class LiveKitRtcAdapter implements RtcAdapter {
           throw StateError('Voice is not connected');
         }
         await _room!.localParticipant?.setMicrophoneEnabled(true);
+      } catch (_) {
+        unawaited(CrashReporter.reportProblem(
+          type: 'mic_fail',
+          route: '/room',
+          roomId: _roomId,
+        ));
+        rethrow;
       } finally {
         _micPublishRetryInProgress = false;
       }

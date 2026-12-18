@@ -24,6 +24,13 @@ void main() {
     expect(adapter, contains('ActiveSpeakersChangedEvent'));
     expect(adapter, contains('setSpeakerOutputPreferred('));
     expect(adapter, contains('implements RtcAdapter'));
+    // Background noise pakka on (2026-12-19) + awaaz problem report.
+    expect(adapter, contains('noiseSuppression: true'));
+    expect(adapter, contains('echoCancellation: true'));
+    expect(adapter, contains('voiceIsolation: true'));
+    expect(adapter, contains('typingNoiseDetection: true'));
+    expect(adapter, contains("'voice_break'"));
+    expect(adapter, contains("'mic_fail'"));
     // No LiveKit Cloud anywhere: the token response's server_url comes
     // from the Worker, which points at the self-hosted server.
     expect(adapter, isNot(contains('livekit.cloud')));
