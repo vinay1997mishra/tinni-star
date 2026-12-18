@@ -330,6 +330,15 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   final Map<String, GlobalKey> _seatGiftKeys = <String, GlobalKey>{};
   int _giftSendsInFlight = 0;
   DateTime? _giftComboLastTapAt;
+  // Combo tap queue (2026-12-18): 100 rapid taps used to fire 100
+  // parallel send requests; the server dropped about 11 of them
+  // (count stopped at x88/x89 in emulator checks). Taps now queue
+  // locally and flush as ONE count=N send every 350ms, so every tap
+  // is charged exactly once and none is dropped, while the gift
+  // effect and counting still update on every tap instantly.
+  int _giftComboQueuedTaps = 0;
+  Timer? _giftComboFlushTimer;
+  bool _giftComboFlushing = false;
   final Map<String, Map<String, dynamic>> _pendingGiftChat =
       <String, Map<String, dynamic>>{};
   Timer? _giftChatFlushTimer;
@@ -4528,6 +4537,27 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     final availableMembers = roomMembers;
 
+    // Sheet state lives OUTSIDE the sheet builder (2026-12-18): room
+    // rebuilds (poll/banner) re-ran the builder and reset the tab,
+    // gift and recipient selection back to Normal/none mid-selection.
+    var selectedGiftCategory = 'Normal';
+    // Gift combo (Vinay, 2026-11-21): how many copies of the gift go to
+    // each selected user in one send (1/7/77/177/777/7777).
+    var selectedComboCount = 1;
+    final selectedReceiverIds = receiverId.trim().isEmpty
+        ? <String>{}
+        : <String>{receiverId};
+    final selectedGiftIds = <String>{};
+    // Insufficient-balance message (2026-12-10, retest 2): a SnackBar
+    // is hidden behind this modal sheet, so the message must also
+    // show inline in the sheet itself, above the Send button.
+    String? sheetError;
+    final giftOptions = catalog
+        .map((gift) => Map<String, dynamic>.from(gift))
+        .toList(growable: true);
+    var recipients = <Map<String, dynamic>>[
+      ...availableMembers.map((row) => Map<String, dynamic>.from(row)),
+    ];
     final selection = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
@@ -4538,24 +4568,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       ),
       builder: (sheetContext) {
         final sheetHeight = MediaQuery.sizeOf(sheetContext).height * .58;
-        var selectedGiftCategory = 'Normal';
-        // Gift combo (Vinay, 2026-11-21): how many copies of the gift go to
-        // each selected user in one send (1/7/77/177/777/7777).
-        var selectedComboCount = 1;
-        final selectedReceiverIds = receiverId.trim().isEmpty
-            ? <String>{}
-            : <String>{receiverId};
-        final selectedGiftIds = <String>{};
-        // Insufficient-balance message (2026-12-10, retest 2): a SnackBar
-        // is hidden behind this modal sheet, so the message must also
-        // show inline in the sheet itself, above the Send button.
-        String? sheetError;
-        final giftOptions = catalog
-            .map((gift) => Map<String, dynamic>.from(gift))
-            .toList(growable: true);
-        var recipients = <Map<String, dynamic>>[
-          ...availableMembers.map((row) => Map<String, dynamic>.from(row)),
-        ];
         if (receiverId.trim().isNotEmpty &&
             !recipients.any(
               (row) => row['user_id']?.toString() == receiverId,
@@ -10547,10 +10559,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                     children: [
                       // Photo/SVGA load na ho to bhi bada designed
                       // fallback peeche khada hai — khali kabhi nahi.
-                      JeevantGiftFallback(
-                        giftName: gift['name']?.toString() ?? 'Gift',
-                        size: MediaQuery.of(context).size.width * .55,
-                      ),
+                      // Designed fallback only when there is no gift
+                      // media at all (2026-12-18): behind a loaded gift
+                      // it showed as a big purple circle around it.
+                      if (!fullAnimation && assetKey.isEmpty)
+                        JeevantGiftFallback(
+                          giftName: gift['name']?.toString() ?? 'Gift',
+                          size: MediaQuery.of(context).size.width * .55,
+                        ),
                       fullAnimation
                       ? SizedBox(
                           // Dragon: BIG in the centre (85% of screen
@@ -13316,7 +13332,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // restart could not resurrect the button, so the combo died after
     // one press (Vinay, 2026-11-22). Ignore the ring while a send is
     // running; the send restarts the ring when it lands.
-    if (!mounted || _giftComboSending > 0) return;
+    if (!mounted || _giftComboSending > 0 || _giftComboQueuedTaps > 0) return;
     setState(() {
       _giftComboGifts = null;
       _giftComboRecipientIds = null;
@@ -13338,92 +13354,117 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         recipientIds.isEmpty) {
       return;
     }
-    // Every tap sends (combo parallel): taps are never dropped while a
-    // previous batch is still in flight. Counter, bool nahi
-    // (2026-12-18): pehle tap ka finally baaki 99 ke chalte hue
-    // flag band kar deta tha aur ring beech me button chhupa deti thi.
-    _giftComboSending++;
     _giftComboLastTapAt = DateTime.now();
-    var sentCopies = 0;
-    var optimisticCopies = 0;
-    try {
-      // Touching the combo button restarts the 5s timer, whether or not
-      // this press can afford the send.
-      _startGiftComboTimer();
-      if (!widget.state.backendConnected) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Connect to the server to send a gift')),
-        );
-        return;
-      }
-      final totalCost =
-          gifts.fold<int>(
-            0,
-            (total, gift) =>
-                total +
-                (int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0),
-          ) *
-          recipientIds.length *
-          _giftComboCount;
-      if (widget.state.coins < totalCost) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Not enough coins — need $totalCost, you have ${widget.state.coins}.',
-            ),
+    _startGiftComboTimer();
+    if (!widget.state.backendConnected) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Connect to the server to send a gift')),
+      );
+      return;
+    }
+    final perTapCost =
+        gifts.fold<int>(
+          0,
+          (total, gift) =>
+              total +
+              (int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0),
+        ) *
+        recipientIds.length *
+        _giftComboCount;
+    // Queued taps are not charged yet, so they reserve balance here;
+    // a tap the wallet cannot cover never counts (2026-12-18).
+    final available = widget.state.coins - _giftComboQueuedTaps * perTapCost;
+    if (available < perTapCost) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Not enough coins — need $perTapCost, you have ${widget.state.coins}.',
           ),
+        ),
+      );
+      return;
+    }
+    // Counting and the big gift update on EVERY tap instantly; only
+    // the server send is batched by the queue flush below.
+    final optimisticCopies =
+        gifts.length * recipientIds.length * _giftComboCount;
+    if (mounted) {
+      setState(() => _giftComboTotal += optimisticCopies);
+    }
+    for (final gift in gifts) {
+      final isFlyGift =
+          (gift['video_key']?.toString().trim() ?? '').isEmpty &&
+          (gift['glb_key']?.toString().trim() ?? '').isEmpty;
+      if (isFlyGift) {
+        _playGiftEffect(
+          <String, dynamic>{
+            ...gift,
+            'count': _giftComboCount,
+            'jeevant_count': _giftComboCount * recipientIds.length,
+            'jeevant_total_cost':
+                (int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0) *
+                _giftComboCount *
+                recipientIds.length,
+          },
+          receiverId: recipientIds.first,
+          receiverIds: recipientIds,
+          senderId: widget.state.userId,
         );
-        return;
       }
-      // Split send (Vinay, 2026-11-22): same as the gift-box bulk send —
-      // fly-effect gifts play ONE split effect for the whole batch below
-      // (one gift in the centre that splits to every receiver's DP);
-      // video/GLB gifts keep their per-recipient dialog.
-      // xN har tap par turant badhe (2026-12-18), server ka wait
-      // nahi; fail ho to utna wapas ghatega.
-      optimisticCopies = gifts.length * recipientIds.length * _giftComboCount;
-      if (mounted) {
-        setState(() => _giftComboTotal += optimisticCopies);
-      }
+    }
+    _giftComboQueuedTaps++;
+    _giftComboFlushTimer ??= Timer(
+      const Duration(milliseconds: 350),
+      () {
+        _giftComboFlushTimer = null;
+        unawaited(_flushGiftComboQueue());
+      },
+    );
+  }
+
+  /// One batched send for every tap queued in the last 350ms
+  /// (2026-12-18): 100 taps become a handful of count=N sends, each
+  /// charged exactly once by the server, so no tap is dropped the
+  /// way 100 parallel requests were (x88/x89 in emulator checks).
+  Future<void> _flushGiftComboQueue() async {
+    if (_giftComboFlushing || _giftComboQueuedTaps <= 0) return;
+    final gifts = _giftComboGifts;
+    final recipientIds = _giftComboRecipientIds;
+    if (gifts == null ||
+        gifts.isEmpty ||
+        recipientIds == null ||
+        recipientIds.isEmpty) {
+      _giftComboQueuedTaps = 0;
+      return;
+    }
+    _giftComboFlushing = true;
+    _giftComboSending++;
+    final taps = _giftComboQueuedTaps;
+    _giftComboQueuedTaps = 0;
+    final batchCount = _giftComboCount * taps;
+    final optimisticCopies = gifts.length * recipientIds.length * batchCount;
+    var sentCopies = 0;
+    try {
       final flyGifts = <Map<String, dynamic>>[];
       for (final gift in gifts) {
         final isFlyGift =
             (gift['video_key']?.toString().trim() ?? '').isEmpty &&
             (gift['glb_key']?.toString().trim() ?? '').isEmpty;
-        if (isFlyGift) {
-          // Instant split effect on tap, sends run in parallel below.
-          _playGiftEffect(
-            <String, dynamic>{
-              ...gift,
-              'count': _giftComboCount,
-              'jeevant_count': _giftComboCount * recipientIds.length,
-              'jeevant_total_cost':
-                  (int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0) *
-                  _giftComboCount *
-                  recipientIds.length,
-            },
-            receiverId: recipientIds.first,
-            receiverIds: recipientIds,
-            senderId: widget.state.userId,
-          );
-        }
         final results = await Future.wait<bool>([
           for (final id in recipientIds)
             _sendGiftByDefinition(
               gift,
               id,
-              count: _giftComboCount,
+              count: batchCount,
               playEffect: !isFlyGift,
             ),
         ]);
-        if (!results.contains(true)) return;
-        sentCopies += _giftComboCount * results.where((r) => r).length;
-        if (isFlyGift) flyGifts.add(gift);
+        sentCopies += batchCount * results.where((r) => r).length;
+        if (isFlyGift && results.contains(true)) flyGifts.add(gift);
       }
       if (mounted && flyGifts.isNotEmpty && sentCopies > 0) {
-        // Split effect already played instantly on tap.
         final firstReceiver = membersBySeat.values.firstWhere(
           (member) => member['user_id']?.toString() == recipientIds.first,
           orElse: () => <String, dynamic>{},
@@ -13439,14 +13480,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         final firstGift = flyGifts.first;
         _showGiftRibbon(
           event: <String, dynamic>{
-            'gift_name': _giftComboCount > 1
-                ? '${firstGift['name'] ?? 'Gift'} x$_giftComboCount'
+            'gift_name': batchCount > 1
+                ? '${firstGift['name'] ?? 'Gift'} x$batchCount'
                 : (firstGift['name'] ?? 'Gift').toString(),
           },
           senderName: widget.state.displayName,
           receiverName: firstReceiverName,
-          giftName: _giftComboCount > 1
-              ? '${firstGift['name'] ?? 'Gift'} x$_giftComboCount'
+          giftName: batchCount > 1
+              ? '${firstGift['name'] ?? 'Gift'} x$batchCount'
               : (firstGift['name'] ?? 'Gift').toString(),
         );
       }
@@ -13457,13 +13498,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       }
     } finally {
       _giftComboSending--;
-      // Nothing was sent and the ring already drained while the send
-      // was running (its hide was ignored — see _hideGiftCombo), so
-      // the button would otherwise sit there with a dead ring. A
-      // failed combo hides, as it did before.
-      // Repeat sahi time ruke: aakhri tap ke 5s baad, server
-      // response ke 5s baad nahi (2026-12-18).
-      if (mounted &&
+      _giftComboFlushing = false;
+      if (_giftComboQueuedTaps > 0) {
+        unawaited(_flushGiftComboQueue());
+      } else if (mounted &&
           _giftComboSending <= 0 &&
           _giftComboLastTapAt != null &&
           DateTime.now().difference(_giftComboLastTapAt!) >=

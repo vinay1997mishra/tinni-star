@@ -44,6 +44,20 @@ void main() {
     expect(room, contains('(jeevantCost * 20) ~/ 100'));
     // Repeat aakhri tap ke 5s baad ruke.
     expect(room, contains('_giftComboLastTapAt'));
+    // 100 parallel request me 11 tap drop hue the (x88/x89): ab tap
+    // queue hokar count=N batch send hota hai, koi tap drop nahi.
+    expect(room, contains('_giftComboQueuedTaps++'));
+    expect(room, contains('_flushGiftComboQueue'));
+    expect(room, contains('final batchCount = _giftComboCount * taps;'));
+    expect(room, contains('count: batchCount'));
+    // Gift sheet selection room rebuild par reset nahi hota: state
+    // sheet builder ke bahar hai.
+    expect(
+      room.indexOf("var selectedGiftCategory = 'Normal';"),
+      lessThan(room.indexOf('showModalBottomSheet')),
+    );
+    // Fallback circle loaded gift ke peeche nahi dikhta.
+    expect(room, contains('if (!fullAnimation && assetKey.isEmpty)'));
   });
 
   test('ek combo = ek chat card, 100 line spam nahi', () {
