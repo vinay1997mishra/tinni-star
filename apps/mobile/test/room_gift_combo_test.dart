@@ -89,7 +89,7 @@ void main() {
     expect(source, contains('Future<void> _sendGiftCombo() async {'));
     expect(
       source,
-      contains('_sendGiftByDefinition(\n              gift,\n              id,\n              count: _giftComboCount,\n              playEffect: !isFlyGift,\n            ),'),
+      contains('_sendGiftByDefinition(\n              gift,\n              id,\n              count: batchCount,\n              playEffect: !isFlyGift,\n            ),'),
     );
     expect(source, contains('_giftComboTotal += optimisticCopies'));
 
@@ -134,7 +134,7 @@ void main() {
     final hideStart = source.indexOf('void _hideGiftCombo()');
     final hideEnd = source.indexOf('/// Gift combo', hideStart);
     final hide = source.substring(hideStart, hideEnd);
-    expect(hide, contains('if (!mounted || _giftComboSending > 0) return;'));
+    expect(hide, contains('if (!mounted || _giftComboSending > 0 || _giftComboQueuedTaps > 0) return;'));
 
     final sendStart = source.indexOf('Future<void> _sendGiftCombo() async {');
     final sendEnd = source.indexOf('Future<void> _sendGift()', sendStart);
