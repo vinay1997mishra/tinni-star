@@ -198,8 +198,8 @@ void main() {
     // widget nahi — warna 120 widget rebuild se stream 2 second se
     // zyada khinch jati hai (emulator me naapa gaya).
     expect(room, contains('_BulkGiftFlightLayer'));
-    expect(room, contains('final launchSpanMs = total <= 1 ? 0 : 370;'));
-    expect(room, contains('(elapsedMs - delayMs) / 600'));
+    expect(room, contains('final launchSpanMs = total <= 20 ? 370 : 800;'));
+    expect(room, contains('(elapsedMs - delayMs) / flightMs'));
     // Purani 200ms-gap wali 24 second stream gayi.
     expect(room, isNot(contains('(24000 ~/ total).clamp(90, 220);\n    for')));
   });

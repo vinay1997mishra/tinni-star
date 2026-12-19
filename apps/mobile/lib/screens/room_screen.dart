@@ -20461,19 +20461,25 @@ class _BulkGiftFlightPainter extends CustomPainter {
               .toLowerCase()
               .contains('lucky') ||
           (int.tryParse(gift['lucky_multiplier']?.toString() ?? '') ?? 0) > 0;
-      // Saari copies ~370ms me launch, har copy ki flight 600ms:
-      // aakhri copy bhi ~0.97s me seat DP par, 1-2 second ke andar.
-      final launchSpanMs = total <= 1 ? 0 : 370;
-      for (var i = 0; i < total; i++) {
-        final delayMs = total <= 1 ? 0 : (launchSpanMs * i / total);
-        final local = ((elapsedMs - delayMs) / 600).clamp(0.0, 1.0);
+      // Saari copies fast launch, har copy ki flight 600-700ms:
+      // aakhri copy bhi 1-2 second ke andar seat DP par. Badi stream
+      // me dikhne wali copies 30 tak rakhi hain (counting asal total
+      // x120/x7777 dikhata hai) — 120 copies ek hi raste par chipak
+      // kar lambi keede jaisi patti ban jati thi, har gift alag
+      // saaf dikhna chahiye.
+      final visualTotal = total > 30 ? 30 : total;
+      final launchSpanMs = total <= 20 ? 370 : 800;
+      final flightMs = total <= 20 ? 600 : 700;
+      for (var i = 0; i < visualTotal; i++) {
+        final delayMs = launchSpanMs * i / visualTotal;
+        final local = ((elapsedMs - delayMs) / flightMs).clamp(0.0, 1.0);
         if (local <= 0 || local >= 1) continue;
         final flight = (Curves.easeOutCubic.transform(local) / 0.85).clamp(
           0.0,
           1.0,
         );
         final receiverId = receiverIds[i % receiverIds.length];
-        final jitterX = ((i * 37) % 29) - 14.0;
+        final jitterX = ((i * 53) % 181) - 90.0;
         final start = Offset(
           centre.dx + jitterX,
           centre.dy + size.height * 0.38,
@@ -20485,7 +20491,7 @@ class _BulkGiftFlightPainter extends CustomPainter {
               (end.dy - start.dy) * flight -
               math.sin(math.pi * flight) * 26,
         );
-        final baseSize = size.width * (isLucky ? 0.25 : 0.62);
+        final baseSize = size.width * (isLucky ? 0.22 : 0.62);
         final copySize = baseSize * (1 - flight * (isLucky ? 0.4 : 0.78));
         final alpha = local < 0.93
             ? 1.0
