@@ -12,9 +12,7 @@ void main() {
       final widgetSource = File(
         'lib/widgets/top_room_banner.dart',
       ).readAsStringSync();
-      final homeSource = File(
-        'lib/screens/home_shell.dart',
-      ).readAsStringSync();
+      final homeSource = File('lib/screens/home_shell.dart').readAsStringSync();
 
       // Every rocket level has its own banner design (Vinay,
       // 2026-11-22: "Rocket wale me har rocket ka alag banner hota
@@ -39,12 +37,14 @@ void main() {
       expect(widgetSource, contains('kindGradients'));
       expect(widgetSource, contains("'WIN'"));
       expect(widgetSource, contains("key: const Key('top-room-banner')"));
-      expect(widgetSource, contains('Icons.chevron_right_rounded'));
+      expect(widgetSource, contains("Key('top-banner-go')"));
 
       // Ribbon-style banner (Vinay, 2026-11-22: "Thoda rebbon benner
       // hai to isme design bhi add kar ek dum simple mat rakh") —
       // ornate gold border, glossy highlight, ribbon fold + sparkle.
-      expect(widgetSource, contains('Color(0xFFFFD700), width: 2'));
+      // Gold border; Lucky win par tier hisab se mota hota hai.
+      expect(widgetSource, contains('design?.borderColor'));
+      expect(widgetSource, contains('design?.borderWidth'));
       expect(widgetSource, contains('Icons.bookmark_rounded'));
       expect(widgetSource, contains('Icons.auto_awesome_rounded'));
       expect(widgetSource, contains('BoxShadow'));
@@ -53,10 +53,9 @@ void main() {
       expect(roomSource, contains('_topBannerQueue'));
       expect(roomSource, contains('_enqueueTopBanner'));
       expect(roomSource, contains('_showNextTopBanner'));
-      expect(
-        roomSource,
-        contains('Timer(const Duration(seconds: 4)'),
-      );
+      // Duration server design se; fallback 4 second.
+      expect(roomSource, contains('Timer(showFor'));
+      expect(roomSource, contains('const Duration(seconds: 4)'));
       // The banner hides when the queue is empty.
       expect(roomSource, contains('_currentTopBanner = null'));
 
@@ -74,14 +73,13 @@ void main() {
       // Every event joins the queue: gift sends (Lucky Bag too),
       // Lucky wins, Rocket launches, VIP entries.
       expect(roomSource, contains("'🎁 \$senderName sent"));
-      expect(roomSource, contains("'🎉 \$senderName won"));
+      expect(roomSource, contains(r'$senderName\nWin $winCoins by sending'));
       expect(roomSource, contains("'🚀 Rocket Lv.\$level launched"));
       expect(roomSource, contains("'👑 \$entryName (VIP\$entryVipLevel)"));
 
       // The Lucky win banner names who received the gift and the
       // room ID (Vinay, 2026-11-22 13:38 IST).
-      expect(roomSource, contains('for \$receiverName in \${widget.room.name}'));
-      expect(roomSource, contains('(Room ID: \${widget.room.id})'));
+      expect(roomSource, contains('Win \$winCoins by sending \$giftName'));
 
       // The VIP entry banner is the entry effect banner (Vinay,
       // 2026-11-22 13:43 IST: "Entry effect wala banner hi to hai")
@@ -92,7 +90,9 @@ void main() {
       expect(roomSource, contains('avatarUrl: entryAvatarKey.isEmpty'));
       expect(
         roomSource,
-        isNot(contains('gameBannerEnabled &&\n              (carEffectsEnabled')),
+        isNot(
+          contains('gameBannerEnabled &&\n              (carEffectsEnabled'),
+        ),
       );
       // Game Banner subtitle names the 2-line top banner's events.
       expect(

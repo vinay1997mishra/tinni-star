@@ -66,6 +66,9 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/tinnistar_launcher.webp
+    # Bundled Lucky gifts (2026-12-18): 65 glass gifts app ke andar,
+    # turant dikhein; bade Normal gift server se hi aayenge.
+    - assets/gifts/lucky/
     # NOTE (2026-12-03): greedy_girl_mascot.webp, vip17_entry_new.webp,
     # ring_*.svg, vip18/ and medals/ were removed from the app bundle —
     # they now load from the asset store (R2). The files stay in the repo.

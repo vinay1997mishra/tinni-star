@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/hidden_url.dart';
 import 'backend_http.dart';
+import 'bundled_lucky_gifts.dart';
 
 class BackendApi {
   const BackendApi();
@@ -72,6 +73,25 @@ class BackendApi {
   /// routes to the Google login screen with a clear message.
   static void Function()? onReloginRequired;
 
+  /// Ghost2 app-problem hook (2026-12-19): slow request / gift rukna
+  /// yahan se CrashReporter ko jata hai. Report wale route khud isme
+  /// nahi aate, warna report ki report banti rahegi.
+  static void Function({
+    required String type,
+    required String route,
+    int? durationMs,
+    String? errorCode,
+    String? giftId,
+    String? roomId,
+  })? onProblem;
+
+  static String problemRoute(String path) {
+    final clean = path.split('?').first;
+    return clean.split('/').map((part) {
+      return part.length > 24 ? ':id' : part;
+    }).join('/');
+  }
+
   static bool isReloginBody(Map<String, dynamic> body) =>
       body['error']?.toString() == 'session_relogin_required' ||
       body['relogin_required'] == true;
@@ -89,7 +109,20 @@ class BackendApi {
   /// on every 4s/5s/8s poll. Created lazily so tests that never hit
   /// the network never open one.
   static HttpClient? _sharedClient;
-  static HttpClient get _client => _sharedClient ??= HttpClient();
+  static HttpClient get _client {
+    final existing = _sharedClient;
+    if (existing != null) return existing;
+    final shared = HttpClient();
+    try {
+      // 100 gift / 30 sec (2026-12-18): default 6 connection par
+      // lagatar combo queue me atak jata tha; 32 parallel rakho.
+      shared.maxConnectionsPerHost = 32;
+      shared.idleTimeout = const Duration(seconds: 30);
+    } catch (_) {
+      // Test fakes may not implement the setters.
+    }
+    return _sharedClient = shared;
+  }
 
   // The backend address is stored in fragments (see hidden_url.dart)
   // so it never appears as a readable URL anywhere in the app. It is
@@ -121,6 +154,39 @@ class BackendApi {
   }
 
   Future<Map<String, dynamic>?> _json(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? authToken,
+    bool returnErrorBody = false,
+    String? idempotencyKey,
+    Duration? timeout,
+  }) async {
+    final startedAt = DateTime.now();
+    final result = await _jsonOnce(
+      method,
+      path,
+      body: body,
+      authToken: authToken,
+      returnErrorBody: returnErrorBody,
+      idempotencyKey: idempotencyKey,
+      timeout: timeout,
+    );
+    final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
+    if (elapsed >= 3000 &&
+        !path.startsWith('/api/ghost2/') &&
+        !path.startsWith('/api/crash-report')) {
+      onProblem?.call(
+        type: 'slow_request',
+        route: problemRoute(path),
+        durationMs: elapsed,
+        errorCode: result == null ? (lastError ?? '') : '',
+      );
+    }
+    return result;
+  }
+
+  Future<Map<String, dynamic>?> _jsonOnce(
     String method,
     String path, {
     Map<String, dynamic>? body,
@@ -1768,14 +1834,13 @@ class BackendApi {
     return value?['ok'] == true;
   }
 
-  // Gift disk cache (Tinni, 2026-12-07): the catalog is cached on the phone
-  // disk (SharedPreferences) so the Gift Box opens instantly with no server
-  // round-trip. The server is only consulted in the background: the
-  // lightweight catalog-meta endpoint returns the SHA-256 version, and a
-  // full fetch happens only when the version changed or the cache is empty.
-  // Server fail + disk cache -> disk cache. Server fail + empty disk ->
-  // empty list (the old featured fallback went away with the 384-gift
-  // removal, so there is no local list left to resurrect).
+  // Gift catalog (Tinni): bundled Lucky gifts first, turant, bina
+  // server wait (Mr. Wrong, 2026-12-18 — Lucky app ke andar, bade
+  // Normal server se). Disk cache (2026-12-07) uske upar merge
+  // hota hai; server sirf peeche consult hota hai (catalog-meta
+  // version badle ya cache khali ho to full fetch), taaki naye
+  // server gift aur bade Normal gift judte rahein. Server fail
+  // ho tab bhi bundled Lucky hamesha dikhega.
   static const String _giftCatalogJsonKey = 'gift_catalog_json';
   static const String _giftCatalogHashKey = 'gift_catalog_hash';
   static const String _giftCatalogUserKey = 'gift_catalog_user';
@@ -1785,17 +1850,12 @@ class BackendApi {
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final cached = _readDiskCatalog(prefs, userId);
-    if (cached != null) {
-      // Instant from disk; refresh in the background without blocking UI.
-      unawaited(_refreshCatalogInBackground(userId));
-      return cached;
-    }
-    final fresh = await _fetchCatalog(userId);
-    if (fresh != null) {
-      await _saveDiskCatalog(prefs, userId, fresh.$1, fresh.$2);
-      return fresh.$1;
-    }
-    return const <Map<String, dynamic>>[];
+    // Bundled Lucky pehle turant (first open par bhi server ka
+    // wait nahi); disk/server rows merge me baad me judte hain.
+    // Refresh peeche chalta hai — naye server gift agle open par
+    // dikhenge, Lucky kabhi atakta nahi.
+    unawaited(_refreshCatalogInBackground(userId));
+    return mergeGiftCatalog(cached ?? const <Map<String, dynamic>>[]);
   }
 
   /// Lightweight version check (GET /api/gifts/catalog-meta). Null on any
@@ -1930,10 +1990,24 @@ class BackendApi {
             'idempotency_key': attemptKey,
           },
         );
+    final startedAt = DateTime.now();
     var result = await attempt();
     if (result == null) {
       await Future<void>.delayed(const Duration(milliseconds: 800));
       result = await attempt();
+    }
+    final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
+    // Ghost2: gift sach me ruka ho tabhi report — coins kam jaisi
+    // aam server manaahi problem nahi hai.
+    if (result == null || elapsed >= 10000) {
+      onProblem?.call(
+        type: 'gift_stuck',
+        route: '/api/gifts/send',
+        durationMs: elapsed,
+        errorCode: result == null ? (lastError ?? '') : 'slow',
+        giftId: giftId,
+        roomId: roomId ?? '',
+      );
     }
     return normalizeGiftSendResult(result, receiverUserId);
   }
@@ -2391,6 +2465,32 @@ class BackendApi {
   /// launches, big gifts and Lucky wins from any room. Returns null
   /// when the check itself fails (network/server error); the caller
   /// keeps the current banner queue.
+  /// Lucky banner design config (Mr. Wrong, 2026-12-18): rang,
+  /// chamak, pankh, likhai, tier look, duration — sab server se,
+  /// bina APK badle. Endpoint na ho / galat jawab aaye to null,
+  /// app bundled fallback design chalata rahega.
+  /// Halka version check pehle (gift catalog-meta jaisa tareeka):
+  /// version wahi ho to pura design dobara download nahi hoga.
+  Future<int?> bannerDesignVersion() async {
+    try {
+      final value = await _json('GET', '/api/banners/design-meta');
+      final version = value?['design_version'] ?? value?['version'];
+      return version is num
+          ? version.round()
+          : int.tryParse(version?.toString() ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> bannerDesign() async {
+    try {
+      return await _json('GET', '/api/banners/design');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<Map<String, dynamic>>?> globalBanners() async {
     try {
       final value = await _json('GET', '/api/banners/global');
@@ -2947,6 +3047,43 @@ class BackendApi {
           'error': error,
           'stack': stack,
           'route': route,
+          'device_info': deviceInfo,
+          'app_version': appVersion,
+        },
+        returnErrorBody: true,
+      );
+      return value?['ok'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Ghost2 app-problem report (2026-12-19). Never throws.
+  Future<bool> submitProblemReport({
+    required String userId,
+    required String type,
+    String route = '',
+    int? durationMs,
+    String errorCode = '',
+    String giftId = '',
+    String roomId = '',
+    String message = '',
+    String deviceInfo = '',
+    String appVersion = '',
+  }) async {
+    try {
+      final value = await _json(
+        'POST',
+        '/api/ghost2/problem-report',
+        body: <String, dynamic>{
+          'user_id': userId,
+          'type': type,
+          'route': route,
+          if (durationMs != null) 'duration_ms': durationMs,
+          'error_code': errorCode,
+          'gift_id': giftId,
+          'room_id': roomId,
+          'message': message,
           'device_info': deviceInfo,
           'app_version': appVersion,
         },
