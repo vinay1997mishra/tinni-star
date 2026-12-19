@@ -13,13 +13,13 @@ void main() {
   final banner = File('lib/widgets/top_room_banner.dart').readAsStringSync();
 
   test('gift seat ke andar nahi, screen overlay par 62 percent bada', () {
-    expect(room, contains('_buildGiftOverlayEffect(receiverId)'));
-    expect(room, contains("Key('room-gift-overlay-\$receiverId')"));
+    expect(room, contains('_spawnGiftFlights(gift, ids.toList(), jeevantPerReceiver)'));
+    expect(room, contains("Key('room-gift-overlay-\${flight['seq']}')"));
     expect(room, contains('size.width * .62'));
     // Purana seat-clipped path gaya.
     expect(room, isNot(contains('_buildSeatGiftImpactEffect')));
     // Multi-select: har receiver ki apni copy parallel.
-    expect(room, contains('for (final receiverId in activeGiftReceiverIds)'));
+    expect(room, contains('for (final flight in _giftFlights)'));
     expect(room, contains('_seatCentreDelta(receiverId)'));
     // Photo fail ho to bada fallback peeche.
     expect(room, contains('JeevantGiftFallback('));
@@ -176,7 +176,7 @@ void main() {
     // har gift alag dikhe, queue peeche na atke.
     final backend = File('lib/infra/backend_api.dart').readAsStringSync();
     expect(backend, contains('maxConnectionsPerHost = 32'));
-    expect(room, contains('isDragon ? 3000 : 900'));
+    expect(room, contains('isDragon ? 3000 : 1500'));
   });
 
   test('banner design server se, cache/version, fallback pakka', () {
