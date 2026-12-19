@@ -10560,6 +10560,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // Dragon gifts (Vinay, 2026-11-22): BIG in the screen centre,
     // wings flapping for 2 seconds, then flying to the receiver's DP.
     final isDragon = _isDragonGift(gift);
+    // Lucky gift beech me rukta nahi (2026-12-19): send karte hi
+    // niche se seedha seat ki DP ki taraf, hold/pause bilkul nahi.
+    final isLuckyGift =
+        (gift['gift_type']?.toString() ??
+                gift['type']?.toString() ??
+                gift['category']?.toString() ??
+                '')
+            .toLowerCase()
+            .contains('lucky') ||
+        (int.tryParse(gift['lucky_multiplier']?.toString() ?? '') ?? 0) > 0;
     return IgnorePointer(
       child: TweenAnimationBuilder<double>(
         key: ValueKey<int>(flightSeq ?? giftEffectSequence),
@@ -10573,17 +10583,22 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           // tween stays at the centre (pop-in only); flight starts
           // after that. Dragons hold longer: 2 of the 3 seconds in
           // the centre, wings flapping, then 1 second to the DP.
-          final holdEnd = isDragon ? 0.67 : 0.35;
+          final holdEnd = isDragon ? 0.67 : (isLuckyGift ? 0.0 : 0.35);
+          // Seat DP par tikna (reference jaisa, 2026-12-19): flight
+          // 85% par pura, chhoti copy seat DP par tiki rehti hai,
+          // aakhri hisse me hi gayab hoti hai.
           final flight = value < holdEnd
               ? 0.0
-              : ((value - holdEnd) / (1 - holdEnd)).clamp(0.0, 1.0).toDouble();
+              : ((value - holdEnd) / (0.85 - holdEnd))
+                    .clamp(0.0, 1.0)
+                    .toDouble();
           // Stay fully opaque almost to the DP (2026-12-14): fading
           // from 72% of the flight made the gift look transparent for
           // most of its life, especially when the thumb landed late.
           // Only the last 8% fades out.
-          final fade = flight < .92
+          final fade = value < .93
               ? 1.0
-              : ((1 - flight) / .08).clamp(0.0, 1.0).toDouble();
+              : ((1 - value) / .07).clamp(0.0, 1.0).toDouble();
           // Full animation: the SVGA does its own pop-in, so the
           // Flutter scale stays at 1.0 during the hold. Dragons
           // (Vinay, 2026-11-22): shrink while flying to the DP —
@@ -10598,13 +10613,25 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                 (value / holdEnd).clamp(0.0, 1.0),
                               ) *
                               .65)
-              : 1.0 - flight * 0.78;
+              : 1.0 - flight * (isLuckyGift ? 0.4 : 0.78);
           final rise = math.sin(math.pi * flight) * 26;
           final seatDelta = _seatCentreDelta(receiverId);
+          // Gift rasta final (2026-12-19): gift niche se uth kar bada
+          // beech me aata hai, phir seat ki DP tak ja kar pahuncha hai.
+          final bottomRise = isLuckyGift
+              ? MediaQuery.of(context).size.height * .38 * (1 - flight)
+              : flight > 0
+              ? 0.0
+              : MediaQuery.of(context).size.height *
+                    .38 *
+                    (1 -
+                        Curves.easeOutCubic.transform(
+                          (value / holdEnd).clamp(0.0, 1.0),
+                        ));
           return Transform.translate(
             offset: Offset(
               seatDelta.dx * flight,
-              seatDelta.dy * flight - rise,
+              seatDelta.dy * flight - rise + bottomRise,
             ),
             child: Transform.scale(
               scale: scale,
@@ -10612,16 +10639,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                 opacity: fade,
                 child: Container(
                   alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                    // Jeevant: gol border hata diya, gift apne design me bada.
-                    boxShadow: <BoxShadow>[
-                      BoxShadow(
-                        color: Color(0x66FFD45A),
-                        blurRadius: 26,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
+                  // Yellow parda nahi (2026-12-19): pehle yahan peeli
+                  // BoxShadow thi, poora container chaukor peela dikhta
+                  // tha aur 120 gift me jama hokar poori screen peeli
+                  // ho jati thi. Gift ke peeche koi parda nahi, room
+                  // peeche saaf dikhega.
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -10643,12 +10665,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           // (Vinay, 2026-11-22: "20% bada kar de") —
                           // seat-sized, 20% bigger than before
                           // (0.62 -> 0.744), plays once.
+                          // Lucky normal size (2026-12-19): chaudai ka
+                          // karib chautha hissa, 62% bada nahi.
                           width: isDragon
                               ? MediaQuery.of(context).size.width * .85
-                              : MediaQuery.of(context).size.width * .62,
+                              : MediaQuery.of(context).size.width *
+                                    (isLuckyGift ? .25 : .62),
                           height: isDragon
                               ? MediaQuery.of(context).size.width * .85
-                              : MediaQuery.of(context).size.width * .62,
+                              : MediaQuery.of(context).size.width *
+                                    (isLuckyGift ? .25 : .62),
                           child: SVGAEasyPlayer(
                             resUrl: widget.state.backend.fileUrl(svgaKey),
                             loops: isDragon,
@@ -10656,8 +10682,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         )
                       : assetKey.isNotEmpty
                       ? SizedBox(
-                          width: MediaQuery.of(context).size.width * .62,
-                          height: MediaQuery.of(context).size.width * .62,
+                          width:
+                              MediaQuery.of(context).size.width *
+                              (isLuckyGift ? .25 : .62),
+                          height:
+                              MediaQuery.of(context).size.width *
+                              (isLuckyGift ? .25 : .62),
                           child: GiftMediaPreview(
                             backend: widget.state.backend,
                             videoKey: videoKey,
