@@ -21,6 +21,7 @@ import 'package:video_player/video_player.dart' as gift_video;
 
 import '../utils/gift_recipients.dart';
 import '../utils/seat_error_message.dart';
+import '../utils/chat_ban_message.dart';
 import '../utils/public_user_id.dart';
 import '../utils/room_kick_tracker.dart';
 import '../utils/room_kick_durations.dart';
@@ -13631,12 +13632,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             // Strong security (Vinay, 2026-11-22): the server blocks
             // gaaliyan, porn, political content and other apps' names.
             final blocked = result?['error'] == 'content_blocked';
+            // 403 chat_banned: saaf bolo ki chat 2 ghante band hai,
+            // generic connection wala toast user ko gumrah karta tha.
+            final banMessage = chatBanMessage(result);
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
-                  blocked
-                      ? 'Ye message nahi bheja ja sakta — isme mana kiya hua shabd hai.'
-                      : 'Message was not sent. Check your connection.',
+                  banMessage ??
+                      (blocked
+                          ? 'Ye message nahi bheja ja sakta — isme mana kiya hua shabd hai.'
+                          : 'Message was not sent. Check your connection.'),
                 ),
               ),
             );
@@ -14034,8 +14039,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         userId: widget.state.userId,
         imageKey: key,
       );
-      if (result == null || result['ok'] != true)
+      if (result == null || result['ok'] != true) {
+        final banMessage = chatBanMessage(result);
+        if (banMessage != null) {
+          if (mounted)
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(banMessage)),
+            );
+          return;
+        }
         throw StateError('send_failed');
+      }
       if (!mounted) return;
       final serverMessage = result['message'];
       final message = serverMessage is Map
