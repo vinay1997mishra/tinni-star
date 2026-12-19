@@ -339,15 +339,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   final Map<String, GlobalKey> _seatGiftKeys = <String, GlobalKey>{};
   int _giftSendsInFlight = 0;
   DateTime? _giftComboLastTapAt;
-  // Combo tap queue (2026-12-18): 100 rapid taps used to fire 100
-  // parallel send requests; the server dropped about 11 of them
-  // (count stopped at x88/x89 in emulator checks). Taps now queue
-  // locally and flush as ONE count=N send every 350ms, so every tap
-  // is charged exactly once and none is dropped, while the gift
-  // effect and counting still update on every tap instantly.
+  // Combo har touch alag send (Mr. Wrong, 2026-12-20): combo button
+  // ke har touch par ek gift usi pal turant jata hai — 30 second me
+  // 120 alag touch = 120 gift, counting har touch par x1, x2, x3...
+  // Ek combo bana kar batch (count=N) send karna GALAT hai, wo band.
+  // Har touch apna alag send hai; sends ek chain me ek ke baad ek
+  // chalte hain (100 parallel request me server ne ~11 drop kiye the,
+  // x88/x89), isliye koi touch miss/double nahi hota aur paisa har
+  // touch ka exactly-once kat-ta hai. Gift + counting touch par hi
+  // turant dikhte hain, server ka wait nahi.
   int _giftComboQueuedTaps = 0;
-  Timer? _giftComboFlushTimer;
-  bool _giftComboFlushing = false;
+  Future<void> _giftComboSendChain = Future<void>.value();
   final Map<String, Map<String, dynamic>> _pendingGiftChat =
       <String, Map<String, dynamic>>{};
   Timer? _giftChatFlushTimer;
@@ -10163,11 +10165,54 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (receiverIds.isEmpty) return;
     final total = (copiesPerReceiver.clamp(1, 7777) * receiverIds.length)
         .clamp(1, 240);
-    // 120 copy: har 200ms ek flight, aakhri 23.8s par shuru, flight
-    // 1.5s — pure 120 show 30 second ke andar, seat ki taraf jaate hue.
-    final intervalMs = total <= 1
-        ? 0
-        : (24000 ~/ total).clamp(90, 220);
+    // Combo 120 sending fast (Mr. Wrong, 2026-12-20): combo bana kar
+    // 120 send karne me 30 second lagna GALAT hai. Pehle har copy
+    // 200ms gap se nikalti thi, aakhri copy 23.8s par shuru hoti thi.
+    // Ab bulk (20+) copies frame-batch me turant nikalti hain: har
+    // 16ms frame par total/24 copies, saari ~370ms me launch, har
+    // copy ki flight 600ms niche se seat DP tak bina ruke, aakhri
+    // copy bhi ~0.9s me DP par. Ek frame me ek hi setState.
+    final bulk = total >= 20;
+    if (bulk) {
+      final perTick = (total / 24).ceil();
+      var launched = 0;
+      void launchBatch() {
+        if (!mounted) return;
+        final batch = <Map<String, dynamic>>[];
+        for (var n = 0; n < perTick && launched < total; n++, launched++) {
+          final seq = ++_giftFlightSeq;
+          batch.add(<String, dynamic>{
+            'seq': seq,
+            'gift': Map<String, dynamic>.from(gift),
+            'receiver_id': receiverIds[launched % receiverIds.length],
+            'duration_ms': 600,
+            'bulk': true,
+            'jitter_x': ((seq * 37) % 29) - 14.0,
+          });
+        }
+        setState(() {
+          _giftFlights.addAll(batch);
+          while (_giftFlights.length > 260) {
+            _giftFlights.removeAt(0);
+          }
+        });
+        _giftFlightTimers.add(
+          Timer(const Duration(milliseconds: 780), () {
+            if (!mounted) return;
+            setState(() => _giftFlights.removeWhere(batch.contains));
+          }),
+        );
+        if (launched < total) {
+          _giftFlightTimers.add(
+            Timer(const Duration(milliseconds: 16), launchBatch),
+          );
+        }
+      }
+
+      launchBatch();
+      return;
+    }
+    final intervalMs = total <= 1 ? 0 : (24000 ~/ total).clamp(90, 220);
     for (var i = 0; i < total; i++) {
       final receiverId = receiverIds[i % receiverIds.length];
       final seq = ++_giftFlightSeq;
@@ -10351,8 +10396,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       });
     }
     // Flight stream: is send ki har copy seat ki taraf udti dikhe.
-    // Combo tap (count 1) par ek flight turant; x120 batch par 120
-    // flight ek ke peeche ek, poori stream 30 second ke andar.
+    // Combo touch (count 1) par ek flight usi pal turant; combo 120
+    // par saari copies fast stream me ~1 second ke andar DP par,
+    // 30 second bilkul nahi.
     // sameBatch wali dusri copy dobara stream nahi banati.
     if (!sameBatch) {
       _spawnGiftFlights(gift, ids.toList(), jeevantPerReceiver);
@@ -10538,7 +10584,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   // (62% chaudai) hold, phir receiver seat ki taraf flight. Pehle ye
   // seat ke CircleAvatar ke andar Positioned.fill me band tha, isliye
   // .62 likha hone par bhi gift seat jitna chhota/clip dikhta tha.
-  Widget _buildGiftOverlayEffect(String receiverId, [Map<String, dynamic>? flightGift, int? flightSeq]) {
+  Widget _buildGiftOverlayEffect(
+    String receiverId, {
+    Map<String, dynamic>? flightGift,
+    int? flightSeq,
+    int? durationMs,
+    bool bulk = false,
+    double jitterX = 0,
+  }) {
     final gift = flightGift ?? activeGiftEffect;
     if (gift == null) return const SizedBox.shrink();
     // Glass gifts (Vinay, 2026-11-22): when the gift has an R2 image
@@ -10574,7 +10627,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       child: TweenAnimationBuilder<double>(
         key: ValueKey<int>(flightSeq ?? giftEffectSequence),
         tween: Tween<double>(begin: 0, end: 1),
-        duration: Duration(milliseconds: isDragon ? 3000 : 1500),
+        duration: Duration(milliseconds: isDragon ? 3000 : (durationMs ?? 1500)),
         curve: Curves.easeOutCubic,
         builder: (context, value, child) {
           // Small gifts (Vinay, 2026-11-22): the gift goes to the
@@ -10630,7 +10683,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         ));
           return Transform.translate(
             offset: Offset(
-              seatDelta.dx * flight,
+              seatDelta.dx * flight + jitterX * (1 - flight * 0.7),
               seatDelta.dy * flight - rise + bottomRise,
             ),
             child: Transform.scale(
@@ -10657,7 +10710,49 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           giftName: gift['name']?.toString() ?? 'Gift',
                           size: MediaQuery.of(context).size.width * .55,
                         ),
-                      fullAnimation
+                      (bulk &&
+                              ((gift['local_asset']?.toString().trim() ?? '')
+                                      .isNotEmpty ||
+                                  assetKey.isNotEmpty))
+                      // Bulk fast stream: har copy par SVGA player nahi
+                      // (120 player phone slow kar dete). Bundled /
+                      // cached static image turant udti hai, gift ke
+                      // peeche koi background/parda nahi.
+                      ? SizedBox(
+                          width:
+                              MediaQuery.of(context).size.width *
+                              (isLuckyGift ? .25 : .62),
+                          height:
+                              MediaQuery.of(context).size.width *
+                              (isLuckyGift ? .25 : .62),
+                          child:
+                              (gift['local_asset']?.toString().trim() ?? '')
+                                  .isNotEmpty
+                              ? Image.asset(
+                                  gift['local_asset'].toString().trim(),
+                                  fit: BoxFit.contain,
+                                )
+                              : Image(
+                                  image:
+                                      GiftMediaCache.instance.knownFileForKey(
+                                            assetKey,
+                                          ) !=
+                                          null
+                                      ? FileImage(
+                                          GiftMediaCache.instance
+                                              .knownFileForKey(assetKey)!,
+                                        )
+                                      : NetworkImage(
+                                          widget.state.backend.fileUrl(
+                                            assetKey,
+                                          ),
+                                        ),
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (context, error, stack) =>
+                                      const SizedBox.shrink(),
+                                ),
+                        )
+                      : fullAnimation
                       ? SizedBox(
                           // Dragon: BIG in the centre (85% of screen
                           // width), looping so the wings keep flapping
@@ -13454,6 +13549,28 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
     _giftComboLastTapAt = DateTime.now();
     _startGiftComboTimer();
+    // Seat/room chhodne wale ko gift nahi (2026-12-20): combo list me
+    // jo ab room me hai hi nahi, use drop kar do, baki sab ko har
+    // touch par gift chalti rahe. Room list load na hui ho to drop
+    // nahi hota.
+    final presentKeys = <String>{
+      giftRecipientIdKey(widget.state.userId),
+      for (final m in roomMembers) giftRecipientIdKey(m['user_id']),
+      for (final m in membersBySeat.values) giftRecipientIdKey(m['user_id']),
+    }..remove('');
+    var effectiveRecipientIds = recipientIds;
+    if (presentKeys.length > 1) {
+      effectiveRecipientIds = recipientIds
+          .where((id) => presentKeys.contains(giftRecipientIdKey(id)))
+          .toList();
+      if (effectiveRecipientIds.isEmpty) {
+        _hideGiftCombo();
+        return;
+      }
+      if (effectiveRecipientIds.length != effectiveRecipientIds.length) {
+        _giftComboRecipientIds = effectiveRecipientIds;
+      }
+    }
     if (!widget.state.backendConnected) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -13468,7 +13585,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               total +
               (int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0),
         ) *
-        recipientIds.length *
+        effectiveRecipientIds.length *
         _giftComboCount;
     // Queued taps are not charged yet, so they reserve balance here;
     // a tap the wallet cannot cover never counts (2026-12-18).
@@ -13487,7 +13604,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // Counting and the big gift update on EVERY tap instantly; only
     // the server send is batched by the queue flush below.
     final optimisticCopies =
-        gifts.length * recipientIds.length * _giftComboCount;
+        gifts.length * effectiveRecipientIds.length * _giftComboCount;
     if (mounted) {
       setState(() => _giftComboTotal += optimisticCopies);
     }
@@ -13500,49 +13617,45 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           <String, dynamic>{
             ...gift,
             'count': _giftComboCount,
-            'jeevant_count': _giftComboCount * recipientIds.length,
+            'jeevant_count': _giftComboCount * effectiveRecipientIds.length,
             'jeevant_total_cost':
                 (int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0) *
                 _giftComboCount *
-                recipientIds.length,
+                effectiveRecipientIds.length,
           },
-          receiverId: recipientIds.first,
-          receiverIds: recipientIds,
+          receiverId: effectiveRecipientIds.first,
+          receiverIds: effectiveRecipientIds,
           senderId: widget.state.userId,
         );
       }
     }
+    // Har touch ka alag send, usi pal chain me lag gaya: pehla touch
+    // turant server par jata hai, agla touch pichhle ke pura hote hi
+    // apna alag send bhejta hai. Batch bana kar ek saath nahi jata.
     _giftComboQueuedTaps++;
-    _giftComboFlushTimer ??= Timer(
-      const Duration(milliseconds: 350),
-      () {
-        _giftComboFlushTimer = null;
-        unawaited(_flushGiftComboQueue());
-      },
+    final touchGifts = gifts
+        .map((gift) => Map<String, dynamic>.from(gift))
+        .toList(growable: false);
+    final touchRecipientIds = List<String>.from(effectiveRecipientIds);
+    final touchCount = _giftComboCount;
+    _giftComboSendChain = _giftComboSendChain.then(
+      (_) => _sendOneComboTouch(touchGifts, touchRecipientIds, touchCount),
     );
   }
 
-  /// One batched send for every tap queued in the last 350ms
-  /// (2026-12-18): 100 taps become a handful of count=N sends, each
-  /// charged exactly once by the server, so no tap is dropped the
-  /// way 100 parallel requests were (x88/x89 in emulator checks).
-  Future<void> _flushGiftComboQueue() async {
-    if (_giftComboFlushing || _giftComboQueuedTaps <= 0) return;
-    final gifts = _giftComboGifts;
-    final recipientIds = _giftComboRecipientIds;
-    if (gifts == null ||
-        gifts.isEmpty ||
-        recipientIds == null ||
-        recipientIds.isEmpty) {
-      _giftComboQueuedTaps = 0;
-      return;
-    }
-    _giftComboFlushing = true;
+  /// Ek touch = ek alag send (Mr. Wrong, 2026-12-20): har combo
+  /// touch apna gift khud bhejta hai, touches jama karke batch
+  /// (count=N) kabhi nahi banta. Chain ki wajah se sends ek ke baad
+  /// ek chalte hain, isliye server koi touch drop nahi karta aur
+  /// paisa har touch ka exactly-once kat-ta hai.
+  Future<void> _sendOneComboTouch(
+    List<Map<String, dynamic>> gifts,
+    List<String> recipientIds,
+    int comboCount,
+  ) async {
+    if (_giftComboQueuedTaps > 0) _giftComboQueuedTaps--;
     _giftComboSending++;
-    final taps = _giftComboQueuedTaps;
-    _giftComboQueuedTaps = 0;
-    final batchCount = _giftComboCount * taps;
-    final optimisticCopies = gifts.length * recipientIds.length * batchCount;
+    final optimisticCopies = gifts.length * recipientIds.length * comboCount;
     var sentCopies = 0;
     try {
       final flyGifts = <Map<String, dynamic>>[];
@@ -13555,14 +13668,19 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             _sendGiftByDefinition(
               gift,
               id,
-              count: batchCount,
+              count: comboCount,
               playEffect: !isFlyGift,
             ),
         ]);
-        sentCopies += batchCount * results.where((r) => r).length;
+        sentCopies += comboCount * results.where((r) => r).length;
         if (isFlyGift && results.contains(true)) flyGifts.add(gift);
       }
-      if (mounted && flyGifts.isNotEmpty && sentCopies > 0) {
+      // Ribbon har touch par restart nahi: jab saare touches ke send
+      // pure ho jayein, ek baar kul counting ke saath dikhta hai.
+      if (mounted &&
+          flyGifts.isNotEmpty &&
+          sentCopies > 0 &&
+          _giftComboQueuedTaps == 0) {
         final firstReceiver = membersBySeat.values.firstWhere(
           (member) => member['user_id']?.toString() == recipientIds.first,
           orElse: () => <String, dynamic>{},
@@ -13578,14 +13696,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         final firstGift = flyGifts.first;
         _showGiftRibbon(
           event: <String, dynamic>{
-            'gift_name': batchCount > 1
-                ? '${firstGift['name'] ?? 'Gift'} x$batchCount'
+            'gift_name': _giftComboTotal > 1
+                ? '${firstGift['name'] ?? 'Gift'} x$_giftComboTotal'
                 : (firstGift['name'] ?? 'Gift').toString(),
           },
           senderName: widget.state.displayName,
           receiverName: firstReceiverName,
-          giftName: batchCount > 1
-              ? '${firstGift['name'] ?? 'Gift'} x$batchCount'
+          giftName: _giftComboTotal > 1
+              ? '${firstGift['name'] ?? 'Gift'} x$_giftComboTotal'
               : (firstGift['name'] ?? 'Gift').toString(),
         );
       }
@@ -13596,10 +13714,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       }
     } finally {
       _giftComboSending--;
-      _giftComboFlushing = false;
-      if (_giftComboQueuedTaps > 0) {
-        unawaited(_flushGiftComboQueue());
-      } else if (mounted &&
+      if (mounted &&
+          _giftComboQueuedTaps == 0 &&
           _giftComboSending <= 0 &&
           _giftComboLastTapAt != null &&
           DateTime.now().difference(_giftComboLastTapAt!) >=
@@ -16172,8 +16288,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   child: Center(
                     child: _buildGiftOverlayEffect(
                       flight['receiver_id']?.toString() ?? '',
-                      flight['gift'] as Map<String, dynamic>?,
-                      flight['seq'] as int?,
+                      flightGift: flight['gift'] as Map<String, dynamic>?,
+                      flightSeq: flight['seq'] as int?,
+                      durationMs: flight['duration_ms'] as int?,
+                      bulk: flight['bulk'] == true,
+                      jitterX: (flight['jitter_x'] as num?)?.toDouble() ?? 0,
                     ),
                   ),
                 ),

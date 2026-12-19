@@ -90,7 +90,7 @@ void main() {
     expect(source, contains('Future<void> _sendGiftCombo() async {'));
     expect(
       source,
-      contains('_sendGiftByDefinition(\n              gift,\n              id,\n              count: batchCount,\n              playEffect: !isFlyGift,\n            ),'),
+      contains('_sendGiftByDefinition(\n              gift,\n              id,\n              count: comboCount,\n              playEffect: !isFlyGift,\n            ),'),
     );
     expect(source, contains('_giftComboTotal += optimisticCopies'));
 
