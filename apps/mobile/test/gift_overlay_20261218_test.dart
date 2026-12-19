@@ -15,7 +15,7 @@ void main() {
   test('gift seat ke andar nahi, screen overlay par 62 percent bada', () {
     expect(room, contains('_spawnGiftFlights(gift, ids.toList(), jeevantPerReceiver)'));
     expect(room, contains("Key('room-gift-overlay-\${flight['seq']}')"));
-    expect(room, contains('size.width * .62'));
+    expect(room, contains('(isLuckyGift ? .25 : .62)'));
     // Purana seat-clipped path gaya.
     expect(room, isNot(contains('_buildSeatGiftImpactEffect')));
     // Multi-select: har receiver ki apni copy parallel.
@@ -23,6 +23,13 @@ void main() {
     expect(room, contains('_seatCentreDelta(receiverId)'));
     // Photo fail ho to bada fallback peeche.
     expect(room, contains('JeevantGiftFallback('));
+    // Yellow parda nahi (2026-12-19): gift ke peeche peeli
+    // BoxShadow thi, 120 gift me poori screen peeli ho jati thi.
+    expect(room, isNot(contains('Color(0x66FFD45A)')));
+    // Gift rasta: niche se uth kar beech me, phir seat DP par
+    // chhoti copy tikti hai (reference jaisa).
+    expect(room, contains('bottomRise'));
+    expect(room, contains('(0.85 - holdEnd)'));
   });
 
   test('VIP0 sunehri patti aur kaali win patti band', () {
