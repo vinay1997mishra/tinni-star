@@ -73,7 +73,7 @@ void main() {
     expect(categoryRow, greaterThanOrEqualTo(0));
     expect(recipientRow, greaterThan(categoryRow));
 
-    expect(source, contains('for (final receiverId in activeGiftReceiverIds)'));
+    expect(source, contains('for (final flight in _giftFlights)'));
     expect(source, contains('_buildGiftOverlayEffect'));
     expect(source, contains('activeGiftReceiverAvatarKey'));
     expect(source, contains('speakingLevelsListenable'));
@@ -227,7 +227,7 @@ void main() {
     // The effect tracks a SET of receivers, not one receiver.
     expect(room, contains('Set<String> activeGiftReceiverIds'));
     expect(room, isNot(contains('String? activeGiftReceiverId;')));
-    expect(room, contains('for (final receiverId in activeGiftReceiverIds)'));
+    expect(room, contains('for (final flight in _giftFlights)'));
 
     // _playGiftEffect takes all receiver ids + the sender, and
     // coalesces the other copies of the same batch (same gift, same
