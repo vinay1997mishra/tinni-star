@@ -7,7 +7,7 @@ void main() {
   final jeevant = File('lib/screens/gift_jeevant.dart').readAsStringSync();
 
   test('jeevant gift bada, border nahi, fallback hai', () {
-    expect(room, contains('size.width * .62'));
+    expect(room, contains('(isLuckyGift ? .25 : .62)'));
     expect(room, contains('JeevantGiftFallback'));
     expect(room, isNot(contains('seatDiameter * (isBigGift ? 1.24 : 0.62)')));
     expect(jeevant, contains('JeevantRain'));

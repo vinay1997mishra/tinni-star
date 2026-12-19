@@ -43,7 +43,7 @@ void main() {
       room,
       contains('ids.any((id) => !activeGiftReceiverIds.contains(id))'),
     );
-    expect(room, contains('flight < .92'));
+    expect(room, contains('value < .93'));
     expect(festival, contains('GiftMediaPreview('));
     // CP + Country categories are gone (Tinni, 2026-12-07): the 384 old
     // gifts were permanently removed, so the pickers only list the four

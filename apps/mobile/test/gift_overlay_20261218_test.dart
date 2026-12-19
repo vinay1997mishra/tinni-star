@@ -15,7 +15,7 @@ void main() {
   test('gift seat ke andar nahi, screen overlay par 62 percent bada', () {
     expect(room, contains('_spawnGiftFlights(gift, ids.toList(), jeevantPerReceiver)'));
     expect(room, contains("Key('room-gift-overlay-\${flight['seq']}')"));
-    expect(room, contains('size.width * .62'));
+    expect(room, contains('(isLuckyGift ? .25 : .62)'));
     // Purana seat-clipped path gaya.
     expect(room, isNot(contains('_buildSeatGiftImpactEffect')));
     // Multi-select: har receiver ki apni copy parallel.
