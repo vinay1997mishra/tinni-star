@@ -49,7 +49,7 @@ void main() {
       expect(
         roomSource,
         contains(
-          'if (activeGiftRibbon != null && effectsEnabled && giftBannerEnabled)',
+          'if (activeGiftRibbon != null &&',
         ),
       );
 

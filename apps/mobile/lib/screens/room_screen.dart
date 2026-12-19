@@ -21,6 +21,7 @@ import 'package:video_player/video_player.dart' as gift_video;
 
 import '../utils/gift_recipients.dart';
 import '../utils/seat_error_message.dart';
+import '../utils/chat_ban_message.dart';
 import '../utils/public_user_id.dart';
 import '../utils/room_kick_tracker.dart';
 import '../utils/room_kick_durations.dart';
@@ -43,6 +44,7 @@ import '../widgets/vip_animated_frame.dart';
 import '../widgets/seat_panda_emote.dart';
 import '../widgets/vip_entry_effect_banner.dart';
 import '../widgets/gift_ribbon_banner.dart';
+import '../widgets/lucky_banner_design.dart';
 import '../widgets/top_room_banner.dart';
 import '../widgets/level_medal.dart';
 import '../widgets/vip_tag_image.dart';
@@ -321,6 +323,35 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   // the first. Capped at 4 so the phone stays smooth.
   final List<Map<String, dynamic>> _jeevantEffects = [];
   int _jeevantSeq = 0;
+  // Gift flight stream (2026-12-19): har copy apni alag flight hai.
+  // Pehle ek hi tween har combo tap par restart ho jata tha, isliye
+  // gift centre se seat ki taraf jaata saaf dikhta hi nahi tha aur
+  // x120 batch me sirf ek gift dikhta tha. Ab har copy bada centre
+  // me aakar apni seat tak udti hai, ek ke peeche ek stream me.
+  final List<Map<String, dynamic>> _giftFlights = [];
+  int _giftFlightSeq = 0;
+  final List<Timer> _giftFlightTimers = [];
+  // Screen-level gift overlay (2026-12-18): the big gift lives in the
+  // room Stack, never inside a seat. Seat keys only tell the overlay
+  // where each receiver's seat is, so the gift can fly there after
+  // holding big in the centre.
+  final GlobalKey _roomStackKey = GlobalKey();
+  final Map<String, GlobalKey> _seatGiftKeys = <String, GlobalKey>{};
+  int _giftSendsInFlight = 0;
+  DateTime? _giftComboLastTapAt;
+  // Combo tap queue (2026-12-18): 100 rapid taps used to fire 100
+  // parallel send requests; the server dropped about 11 of them
+  // (count stopped at x88/x89 in emulator checks). Taps now queue
+  // locally and flush as ONE count=N send every 350ms, so every tap
+  // is charged exactly once and none is dropped, while the gift
+  // effect and counting still update on every tap instantly.
+  int _giftComboQueuedTaps = 0;
+  Timer? _giftComboFlushTimer;
+  bool _giftComboFlushing = false;
+  final Map<String, Map<String, dynamic>> _pendingGiftChat =
+      <String, Map<String, dynamic>>{};
+  Timer? _giftChatFlushTimer;
+  Timer? _giftRefreshTimer;
   // Gift ribbon banner (VIP gift banner, shown with the gift display):
   // tier image for the sender's VIP level with the VIP level BIG and
   // bold, sender -> receiver, and the gift name. Cleared on its own
@@ -363,7 +394,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   // ring firing mid-send must not hide the button — and a second tap
   // must not start a second loop (it would send, and charge, the batch
   // twice).
-  bool _giftComboSending = false;
+  int _giftComboSending = 0;
   final Map<String, String> activeSeatReactions = <String, String>{};
   final Map<String, String> activeSeatReactionMessageIds = <String, String>{};
   final Set<String> seenSeatReactionMessageIds = <String>{};
@@ -635,6 +666,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     unawaited(_connectVoice());
     unawaited(_loadRoomFollow());
     unawaited(_loadBlockedUserIds());
+    // Banner design: cache wala turant, fir server se naya.
+    unawaited(
+      LuckyBannerDesignStore.loadCache().then((_) => _refreshBannerDesign()),
+    );
     // Room loaders fire from _connectVoice after the join succeeds
     // (2026-12-14): firing them here, in parallel with the join,
     // sprayed membership errors and slowed entry.
@@ -932,6 +967,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       if (tick % 5 == 0) _loadRoomSettings(),
       if (tick % 5 == 0) _loadRoomGiftRanking(),
       if (tick % 5 == 0) _applyGlobalBanners(),
+      if (tick % 5 == 0) _refreshBannerDesign(),
     ];
     unawaited(
       Future.wait<void>(jobs)
@@ -1061,6 +1097,35 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  bool _bannerDesignFullTried = false;
+
+  /// Server banner design refresh (2026-12-18): naya design aate
+  /// hi bina APK badal jayega; na aaye/galat aaye to cache ya
+  /// bundled fallback hi chalega, banner khali nahi dikhega.
+  /// Pehle halka version check: version wahi ho to pura design
+  /// dobara download nahi, cache wala hi chalega ("Aise rakh").
+  Future<void> _refreshBannerDesign() async {
+    if (!mounted || !widget.state.backendConnected) return;
+    final serverVersion = await widget.state.backend.bannerDesignVersion();
+    if (!mounted) return;
+    if (serverVersion != null &&
+        !LuckyBannerDesignStore.shouldUpdate(serverVersion)) {
+      return;
+    }
+    if (serverVersion == null &&
+        (LuckyBannerDesignStore.hasServerDesign ||
+            _bannerDesignFullTried)) {
+      return;
+    }
+    _bannerDesignFullTried = true;
+    final raw = await widget.state.backend.bannerDesign();
+    if (raw == null || !mounted) return;
+    if (LuckyBannerDesignStore.applyServerJson(raw)) {
+      unawaited(LuckyBannerDesignStore.saveCache(raw));
+      if (mounted) setState(() {});
+    }
+  }
+
   Future<void> _applyGlobalBanners() async {
     if (!mounted || !widget.state.backendConnected) return;
     final items = await widget.state.backend.globalBanners();
@@ -1077,6 +1142,20 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       // Skip this room's own events — they already arrive via the
       // room's gift events / Rocket launch / VIP entry paths.
       if (roomId == widget.room.id) continue;
+      // Global 100x-2000x Lucky banner (Mr. Wrong, 2026-12-18):
+      // kisi bhi room ka 100x-2000x win SABHI rooms me dikhega.
+      // Multiplier field na ho to text se parse; 100x se neeche
+      // aur 2000x se upar lucky banner nahi.
+      final itemMultiplier =
+          int.tryParse(item['multiplier']?.toString() ?? '') ??
+          int.tryParse(
+            RegExp(r'\((\d+)×\)').firstMatch(text)?.group(1) ?? '',
+          ) ??
+          int.tryParse(RegExp(r'x(\d+)').firstMatch(text)?.group(1) ?? '');
+      if (kind == 'lucky' &&
+          !TopRoomBanner.luckyBannerInRange(itemMultiplier)) {
+        continue;
+      }
       final bannerKind = switch (kind) {
         'rocket' => TopBannerKind.rocket,
         'gift' => TopBannerKind.gift,
@@ -1092,9 +1171,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       _enqueueTopBanner(
         text: text,
         roomId: isGameWin ? null : roomId,
-        key: 'global:$kind:$roomId:$createdAt',
+        key: 'global:${item['id']?.toString() ?? '$kind:$roomId:$createdAt'}',
         kind: bannerKind,
         rocketLevel: rocketLevel,
+        multiplier: itemMultiplier,
+        avatarUrl: (item['avatar_url']?.toString().isNotEmpty == true)
+            ? item['avatar_url'].toString()
+            : (item['avatar_key']?.toString().isNotEmpty == true)
+            ? widget.state.backend.fileUrl(item['avatar_key'].toString())
+            : null,
+        priority: TopRoomBanner.luckyBannerInRange(itemMultiplier),
       );
     }
   }
@@ -1616,6 +1702,15 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         'glb_key': event['glb_key']?.toString() ?? '',
         'svga_key': event['svga_key']?.toString() ?? '',
         'asset_key': event['asset_key']?.toString() ?? '',
+        'count': (int.tryParse(event['count']?.toString() ?? '') ?? 1)
+            .clamp(1, 7777),
+        'gift_type': event['gift_type']?.toString() ?? '',
+        'lucky_multiplier': event['lucky_multiplier'],
+        'lucky_win_coins': event['lucky_win_coins'],
+        'sender_name': event['sender_name']?.toString() ?? 'User',
+        'receiver_name': event['receiver_name']?.toString() ?? 'User',
+        if (event['social_value_coins'] != null)
+          'jeevant_receiver_coins': event['social_value_coins'],
       };
       final receiverId = event['receiver_user_id']?.toString() ?? '';
       final senderName = event['sender_name']?.toString() ?? 'User';
@@ -1668,7 +1763,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         _enqueueTopBanner(
           text:
               '🎁 $senderName sent ${gift['name']?.toString() ?? 'Gift'} to $receiverName',
-          key: 'gift:$eventId',
+          key: 'gift:${event['sender_user_id']}:${event['gift_id']}:$receiverId:${createdAt ~/ 15000}',
           kind: TopBannerKind.gift,
         );
         // Lucky win announcement (Vinay, 2026-11-22): a win on this
@@ -3735,6 +3830,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       'glb_key': verifiedEvent['glb_key']?.toString() ?? '',
       'svga_key': verifiedEvent['svga_key']?.toString() ?? '',
       'asset_key': verifiedEvent['asset_key']?.toString() ?? '',
+      'gift_type': verifiedEvent['gift_type']?.toString() ?? '',
+      'lucky_multiplier': verifiedEvent['lucky_multiplier'],
+      'lucky_win_coins': verifiedEvent['lucky_win_coins'],
+      'sender_name': verifiedEvent['sender_name']?.toString() ?? 'User',
+      'receiver_name': verifiedEvent['receiver_name']?.toString() ?? 'User',
+      if (verifiedEvent['social_value_coins'] != null)
+        'jeevant_receiver_coins': verifiedEvent['social_value_coins'],
     };
     final senderName = verifiedEvent['sender_name']?.toString() ?? 'User';
     final receiverName = verifiedEvent['receiver_name']?.toString() ?? 'User';
@@ -3879,7 +3981,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     unawaited(_disconnectGameLive());
     arrivalEffectTimer?.cancel();
     giftEffectTimer?.cancel();
+    for (final timer in _giftFlightTimers) {
+      timer.cancel();
+    }
+    _giftFlightTimers.clear();
     giftRibbonTimer?.cancel();
+    _giftChatFlushTimer?.cancel();
+    _giftRefreshTimer?.cancel();
     _topBannerTimer?.cancel();
     _rulesBannerTimer?.cancel();
     for (final timer in seatReactionTimers.values) {
@@ -4413,21 +4521,26 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     List<Map<String, dynamic>> catalog = _giftCatalogCache;
     if (widget.state.backendConnected) {
       unawaited(widget.state.refreshWallet(notify: false));
-      if (catalog.isEmpty) {
-        try {
-          catalog = await widget.state.backend.giftCatalog(
-            userId: widget.state.userId,
-          );
-          if (catalog.isNotEmpty) _giftCatalogCache = catalog;
-        } catch (_) {
-          catalog = <Map<String, dynamic>>[];
-        }
-      } else {
-        unawaited(_prefetchGiftCatalog());
+      // Bundled Lucky + disk merge turant (2026-12-18): giftCatalog
+      // ab network ka wait nahi karta — Lucky app ke andar se,
+      // bade Normal disk/server merge se. Har open par taaza
+      // local merge padho taaki peeche aaye naye server gift
+      // jud jayein.
+      try {
+        catalog = await widget.state.backend.giftCatalog(
+          userId: widget.state.userId,
+        );
+        if (catalog.isNotEmpty) _giftCatalogCache = catalog;
+      } catch (_) {
+        if (catalog.isEmpty) catalog = <Map<String, dynamic>>[];
       }
       // Prefetch tile art into the permanent disk cache in the
       // background so every tile shows instantly next time.
+      // Bundled Lucky art app me hai — dobara download nahi.
       for (final item in catalog.take(48)) {
+        if ((item['local_asset']?.toString().trim() ?? '').isNotEmpty) {
+          continue;
+        }
         final key = item['asset_key']?.toString().trim() ?? '';
         if (key.isNotEmpty) {
           unawaited(GiftMediaCache.instance.fileFor(widget.state.backend, key));
@@ -4437,6 +4550,27 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     final availableMembers = roomMembers;
 
+    // Sheet state lives OUTSIDE the sheet builder (2026-12-18): room
+    // rebuilds (poll/banner) re-ran the builder and reset the tab,
+    // gift and recipient selection back to Normal/none mid-selection.
+    var selectedGiftCategory = 'Normal';
+    // Gift combo (Vinay, 2026-11-21): how many copies of the gift go to
+    // each selected user in one send (1/7/77/177/777/7777).
+    var selectedComboCount = 1;
+    final selectedReceiverIds = receiverId.trim().isEmpty
+        ? <String>{}
+        : <String>{receiverId};
+    final selectedGiftIds = <String>{};
+    // Insufficient-balance message (2026-12-10, retest 2): a SnackBar
+    // is hidden behind this modal sheet, so the message must also
+    // show inline in the sheet itself, above the Send button.
+    String? sheetError;
+    final giftOptions = catalog
+        .map((gift) => Map<String, dynamic>.from(gift))
+        .toList(growable: true);
+    var recipients = <Map<String, dynamic>>[
+      ...availableMembers.map((row) => Map<String, dynamic>.from(row)),
+    ];
     final selection = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
@@ -4447,24 +4581,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       ),
       builder: (sheetContext) {
         final sheetHeight = MediaQuery.sizeOf(sheetContext).height * .58;
-        var selectedGiftCategory = 'Normal';
-        // Gift combo (Vinay, 2026-11-21): how many copies of the gift go to
-        // each selected user in one send (1/7/77/177/777/7777).
-        var selectedComboCount = 1;
-        final selectedReceiverIds = receiverId.trim().isEmpty
-            ? <String>{}
-            : <String>{receiverId};
-        final selectedGiftIds = <String>{};
-        // Insufficient-balance message (2026-12-10, retest 2): a SnackBar
-        // is hidden behind this modal sheet, so the message must also
-        // show inline in the sheet itself, above the Send button.
-        String? sheetError;
-        final giftOptions = catalog
-            .map((gift) => Map<String, dynamic>.from(gift))
-            .toList(growable: true);
-        var recipients = <Map<String, dynamic>>[
-          ...availableMembers.map((row) => Map<String, dynamic>.from(row)),
-        ];
         if (receiverId.trim().isNotEmpty &&
             !recipients.any(
               (row) => row['user_id']?.toString() == receiverId,
@@ -5042,6 +5158,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           1,
                           7,
                           77,
+                          120,
                           177,
                           777,
                           7777,
@@ -5301,33 +5418,38 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       final isFlyGift =
           (gift['video_key']?.toString().trim() ?? '').isEmpty &&
           (gift['glb_key']?.toString().trim() ?? '').isEmpty;
-      for (final id in recipientIds) {
-        if (!mounted) return;
-        final sent = await _sendGiftByDefinition(
-          gift,
-          id,
-          count: comboCount,
-          playEffect: !isFlyGift,
-        );
-        if (!sent) return;
-        sentCopies += comboCount;
-      }
-      if (isFlyGift) flyGifts.add(gift);
-    }
-    if (mounted && flyGifts.isNotEmpty && sentCopies > 0) {
-      for (final gift in flyGifts) {
-        final displayGift = Map<String, dynamic>.from(gift);
-        if (comboCount > 1) {
-          displayGift['name'] = '${gift['name'] ?? 'Gift'} x$comboCount';
-          displayGift['count'] = comboCount;
-        }
+      if (isFlyGift) {
+        flyGifts.add(gift);
+        // Gift turant centre me bada (2026-12-18), saare receivers
+        // ko parallel; server sends neeche parallel chalte hain.
         _playGiftEffect(
-          displayGift,
+          <String, dynamic>{
+            ...gift,
+            'count': comboCount,
+            'jeevant_count': comboCount * recipientIds.length,
+            'jeevant_total_cost':
+                (int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0) *
+                comboCount *
+                recipientIds.length,
+          },
           receiverId: recipientIds.first,
           receiverIds: recipientIds,
           senderId: widget.state.userId,
         );
       }
+      final results = await Future.wait<bool>([
+        for (final id in recipientIds)
+          _sendGiftByDefinition(
+            gift,
+            id,
+            count: comboCount,
+            playEffect: !isFlyGift,
+          ),
+      ]);
+      sentCopies += comboCount * results.where((r) => r).length;
+      if (!results.contains(true)) return;
+    }
+    if (mounted && flyGifts.isNotEmpty && sentCopies > 0) {
       final firstReceiver = membersBySeat.values.firstWhere(
         (member) => member['user_id']?.toString() == recipientIds.first,
         orElse: () => <String, dynamic>{},
@@ -10015,16 +10137,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     );
   }
 
-  Offset _giftFlightOriginOffset(BuildContext context) {
-    final renderObject = context.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.hasSize) {
-      return Offset.zero;
-    }
-    final screen = MediaQuery.sizeOf(context);
-    final centerGlobal = Offset(screen.width / 2, screen.height / 2);
-    final centerLocal = renderObject.globalToLocal(centerGlobal);
-    return centerLocal - renderObject.size.center(Offset.zero);
-  }
 
   String? _giftReceiverAvatar(String receiverId) {
     for (final member in roomMembers) {
@@ -10041,6 +10153,53 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
     if (receiverId == widget.state.userId) return widget.state.avatarKey;
     return null;
+  }
+
+  void _spawnGiftFlights(
+    Map<String, dynamic> gift,
+    List<String> receiverIds,
+    int copiesPerReceiver,
+  ) {
+    if (receiverIds.isEmpty) return;
+    final total = (copiesPerReceiver.clamp(1, 7777) * receiverIds.length)
+        .clamp(1, 240);
+    // 120 copy: har 200ms ek flight, aakhri 23.8s par shuru, flight
+    // 1.5s — pure 120 show 30 second ke andar, seat ki taraf jaate hue.
+    final intervalMs = total <= 1
+        ? 0
+        : (24000 ~/ total).clamp(90, 220);
+    for (var i = 0; i < total; i++) {
+      final receiverId = receiverIds[i % receiverIds.length];
+      final seq = ++_giftFlightSeq;
+      void launch() {
+        if (!mounted) return;
+        final flight = <String, dynamic>{
+          'seq': seq,
+          'gift': Map<String, dynamic>.from(gift),
+          'receiver_id': receiverId,
+        };
+        setState(() {
+          _giftFlights.add(flight);
+          while (_giftFlights.length > 18) {
+            _giftFlights.removeAt(0);
+          }
+        });
+        _giftFlightTimers.add(
+          Timer(const Duration(milliseconds: 1700), () {
+            if (!mounted) return;
+            setState(() => _giftFlights.remove(flight));
+          }),
+        );
+      }
+
+      if (i == 0 || intervalMs == 0) {
+        launch();
+      } else {
+        _giftFlightTimers.add(
+          Timer(Duration(milliseconds: intervalMs * i), launch),
+        );
+      }
+    }
   }
 
   void _playGiftEffect(
@@ -10089,19 +10248,29 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // the counting strip, rain and win orb. Same sender+gift+receiver
     // within the combo window updates the same strip (xN grows);
     // a different gift runs alongside, never queued or overwritten.
+    // Total copies + total charge for THIS tap, across every receiver
+    // (2026-12-18): callers pass jeevant_count / jeevant_total_cost
+    // explicitly; older single-receiver events fall back to
+    // count x coin_cost. A 100-tap combo therefore counts x1..x100
+    // and a multi-select send counts every receiver's copies.
+    final jeevantPerReceiver =
+        (int.tryParse(gift['count']?.toString() ?? '') ?? 1).clamp(1, 7777);
     final jeevantCount =
-        int.tryParse(gift['count']?.toString() ?? '') ?? 1;
-    final jeevantCost =
-        int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0;
+        int.tryParse(gift['jeevant_count']?.toString() ?? '') ??
+        jeevantPerReceiver * ids.length;
     final jeevantUnit =
-        jeevantCount > 0 ? jeevantCost ~/ jeevantCount : jeevantCost;
+        int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0;
+    final jeevantCost =
+        int.tryParse(gift['jeevant_total_cost']?.toString() ?? '') ??
+        jeevantUnit * jeevantCount;
     final jeevantLucky =
         (gift['gift_type']?.toString() ?? gift['type']?.toString() ?? '')
             .toLowerCase()
             .contains('lucky') ||
         (int.tryParse(gift['lucky_multiplier']?.toString() ?? '') ?? 0) > 0;
     final jeevantCoins =
-        jeevantLucky ? (jeevantCost * 20) ~/ 100 : jeevantCost;
+        int.tryParse(gift['jeevant_receiver_coins']?.toString() ?? '') ??
+        (jeevantLucky ? (jeevantCost * 20) ~/ 100 : jeevantCost);
     String jeevantName(String? id, String fallback) {
       if (id == null || id.isEmpty) return fallback;
       if (id == widget.state.userId) return widget.state.displayName;
@@ -10140,8 +10309,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         'seq': ++_jeevantSeq,
         'sender_name': gift['sender_name']?.toString() ??
             jeevantName(senderId, 'User'),
-        'receiver_name': gift['receiver_name']?.toString() ??
-            jeevantName(ids.first, 'User'),
+        'receiver_name': ids.length > 1
+            ? '${jeevantName(ids.first, 'User')} +${ids.length - 1}'
+            : gift['receiver_name']?.toString() ??
+                  jeevantName(ids.first, 'User'),
         'gift_name': gift['name']?.toString() ?? 'Gift',
         'count': jeevantCount,
         'coins': jeevantCoins,
@@ -10179,12 +10350,19 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         giftEffectSequence++;
       });
     }
+    // Flight stream: is send ki har copy seat ki taraf udti dikhe.
+    // Combo tap (count 1) par ek flight turant; x120 batch par 120
+    // flight ek ke peeche ek, poori stream 30 second ke andar.
+    // sameBatch wali dusri copy dobara stream nahi banati.
+    if (!sameBatch) {
+      _spawnGiftFlights(gift, ids.toList(), jeevantPerReceiver);
+    }
     // Dragon gifts (Vinay, 2026-11-22): the dragon flies in the
     // centre for 2 seconds, then 1 second to the receiver's DP —
     // the effect lives 3.2s in total, not 2.2s.
     final dragonEffect = _isDragonGift(gift);
     giftEffectTimer = Timer(
-      Duration(milliseconds: dragonEffect ? 3200 : 2200),
+      Duration(milliseconds: dragonEffect ? 3200 : 1400),
       () {
         if (!mounted) return;
         setState(() {
@@ -10219,16 +10397,25 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     TopBannerKind kind = TopBannerKind.event,
     int? rocketLevel,
     String? avatarUrl,
+    int? multiplier,
+    bool priority = false,
   }) {
     if (!mounted) return;
     if (!_seenTopBannerKeys.add(key)) return;
-    _topBannerQueue.add({
+    final banner = <String, dynamic>{
       'text': text,
       'room_id': roomId,
       'kind': kind,
       'rocket_level': rocketLevel,
       'avatar_url': avatarUrl,
-    });
+      'multiplier': multiplier,
+    };
+    // 100x-2000x win banner sabse pehle (2026-12-18): queue me aage.
+    if (priority) {
+      _topBannerQueue.insert(0, banner);
+    } else {
+      _topBannerQueue.add(banner);
+    }
     if (_topBannerQueue.length > 10) _topBannerQueue.removeAt(0);
     if (_currentTopBanner == null) _showNextTopBanner();
   }
@@ -10241,7 +10428,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       return;
     }
     setState(() => _currentTopBanner = _topBannerQueue.removeAt(0));
-    _topBannerTimer = Timer(const Duration(seconds: 4), () {
+    // Kitni der ruke ye bhi server design se (Lucky banner);
+    // baki banner 4 second, fallback bhi 4 second.
+    final bannerMultiplier = _currentTopBanner?['multiplier'] as int?;
+    final bannerKind = _currentTopBanner?['kind'] as TopBannerKind?;
+    final showFor =
+        bannerKind == TopBannerKind.lucky &&
+            TopRoomBanner.luckyBannerInRange(bannerMultiplier)
+        ? LuckyBannerDesignStore.resolve(bannerMultiplier).duration
+        : const Duration(seconds: 4);
+    _topBannerTimer = Timer(showFor, () {
       if (!mounted) return;
       _showNextTopBanner();
     });
@@ -10255,6 +10451,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }) {
     if (!mounted || !effectsEnabled || !giftBannerEnabled) return;
     final int vipLevel = giftRibbonVipLevelFromEvent(event);
+    // VIP0 par sunehri patti nahi (Mr. Wrong, 2026-12-18): the gold
+    // ribbon only shows for a real VIP tier; counting strip + chat
+    // card already announce a VIP0 gift.
+    if (vipLevel <= 0) return;
     giftRibbonTimer?.cancel();
     setState(() {
       activeGiftRibbon = <String, dynamic>{
@@ -10290,25 +10490,56 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (winCoins <= 0) return;
     final multiplier =
         int.tryParse(event['lucky_multiplier']?.toString() ?? '') ?? 0;
-    // Jeevant: 1x-5x par bada banner/snackbar nahi, sirf counting strip
-    // + chat card. Top banner sirf bade win (5x se upar) par.
-    if (multiplier <= 5) return;
+    // Upar wala bada banner sirf 100x-2000x win par (Mr. Wrong,
+    // 2026-12-18). 100x se neeche aur 2000x se upar sirf counting
+    // strip + chat card (+ 5x se upar win orb). Range ke andar
+    // har user ka win sabko dikhega.
+    if (!TopRoomBanner.luckyBannerInRange(multiplier)) return;
     // Top-of-room banner (Vinay, 2026-11-22): the Lucky win shows in
     // the same gift banner as the gift itself, not a separate banner.
     // The banner names the room ID and who received the gift (Vinay,
     // 2026-11-22 13:38 IST: "Lucky gift per room id aur kisko mile ye
     // kyu nhi likha").
     final luckyText =
-        '🎉 $senderName won $winCoins coins on a Lucky $giftName (${multiplier}×) for $receiverName in ${widget.room.name} (Room ID: ${widget.room.id})!';
+        '$senderName\nWin $winCoins by sending $giftName';
+    final senderAvatarKey =
+        event['sender_avatar_key']?.toString().trim() ??
+        _giftReceiverAvatar(event['sender_user_id']?.toString() ?? '') ??
+        '';
     _enqueueTopBanner(
       text: luckyText,
       key: 'lucky:${event['id']?.toString() ?? ''}',
       kind: TopBannerKind.lucky,
+      multiplier: multiplier,
+      priority: true,
+      avatarUrl: senderAvatarKey.isEmpty
+          ? null
+          : widget.state.backend.fileUrl(senderAvatarKey),
     );
   }
 
-  Widget _buildSeatGiftImpactEffect(double seatDiameter) {
-    final gift = activeGiftEffect;
+  Offset _seatCentreDelta(String receiverId) {
+    final seatBox =
+        _seatGiftKeys[receiverId]?.currentContext?.findRenderObject();
+    final stackBox = _roomStackKey.currentContext?.findRenderObject();
+    if (seatBox is! RenderBox ||
+        stackBox is! RenderBox ||
+        !seatBox.hasSize ||
+        !stackBox.hasSize) {
+      return Offset.zero;
+    }
+    final seatCentre = stackBox.globalToLocal(
+      seatBox.localToGlobal(seatBox.size.center(Offset.zero)),
+    );
+    return seatCentre - stackBox.size.center(Offset.zero);
+  }
+
+  // Big gift show on the SCREEN overlay (2026-12-18): centre me bada
+  // (62% chaudai) hold, phir receiver seat ki taraf flight. Pehle ye
+  // seat ke CircleAvatar ke andar Positioned.fill me band tha, isliye
+  // .62 likha hone par bhi gift seat jitna chhota/clip dikhta tha.
+  Widget _buildGiftOverlayEffect(String receiverId, [Map<String, dynamic>? flightGift, int? flightSeq]) {
+    final gift = flightGift ?? activeGiftEffect;
     if (gift == null) return const SizedBox.shrink();
     // Glass gifts (Vinay, 2026-11-22): when the gift has an R2 image
     // (asset_key), the flying gift IS that 3D glass image, not the emoji.
@@ -10331,9 +10562,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final isDragon = _isDragonGift(gift);
     return IgnorePointer(
       child: TweenAnimationBuilder<double>(
-        key: ValueKey<int>(giftEffectSequence),
+        key: ValueKey<int>(flightSeq ?? giftEffectSequence),
         tween: Tween<double>(begin: 0, end: 1),
-        duration: Duration(milliseconds: isDragon ? 3000 : 1450),
+        duration: Duration(milliseconds: isDragon ? 3000 : 1500),
         curve: Curves.easeOutCubic,
         builder: (context, value, child) {
           // Small gifts (Vinay, 2026-11-22): the gift goes to the
@@ -10342,7 +10573,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           // tween stays at the centre (pop-in only); flight starts
           // after that. Dragons hold longer: 2 of the 3 seconds in
           // the centre, wings flapping, then 1 second to the DP.
-          final holdEnd = isDragon ? 0.67 : 0.45;
+          final holdEnd = isDragon ? 0.67 : 0.35;
           final flight = value < holdEnd
               ? 0.0
               : ((value - holdEnd) / (1 - holdEnd)).clamp(0.0, 1.0).toDouble();
@@ -10359,17 +10590,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           // the dragon gets smaller as it goes to the receiver's DP.
           // 20% animation: only a small pop (0.8 -> 1.0) instead of
           // the full pop.
-          final scale = fullAnimation
-              ? (isDragon ? 1.0 - flight * 0.8 : 1.0)
-              : value < holdEnd
-              ? .35 + Curves.easeOutBack.transform((value / holdEnd).clamp(0.0, 1.0)) * .65
-              : 1.0;
-          final rise = math.sin(math.pi * flight) * seatDiameter * .42;
-          final origin = _giftFlightOriginOffset(context);
+          final scale = value < holdEnd
+              ? (fullAnimation
+                    ? 1.0
+                    : .35 +
+                          Curves.easeOutBack.transform(
+                                (value / holdEnd).clamp(0.0, 1.0),
+                              ) *
+                              .65)
+              : 1.0 - flight * 0.78;
+          final rise = math.sin(math.pi * flight) * 26;
+          final seatDelta = _seatCentreDelta(receiverId);
           return Transform.translate(
             offset: Offset(
-              origin.dx * (1 - flight),
-              origin.dy * (1 - flight) - rise,
+              seatDelta.dx * flight,
+              seatDelta.dy * flight - rise,
             ),
             child: Transform.scale(
               scale: scale,
@@ -10387,7 +10622,20 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                       ),
                     ],
                   ),
-                  child: fullAnimation
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      // Photo/SVGA load na ho to bhi bada designed
+                      // fallback peeche khada hai — khali kabhi nahi.
+                      // Designed fallback only when there is no gift
+                      // media at all (2026-12-18): behind a loaded gift
+                      // it showed as a big purple circle around it.
+                      if (!fullAnimation && assetKey.isEmpty)
+                        JeevantGiftFallback(
+                          giftName: gift['name']?.toString() ?? 'Gift',
+                          size: MediaQuery.of(context).size.width * .55,
+                        ),
+                      fullAnimation
                       ? SizedBox(
                           // Dragon: BIG in the centre (85% of screen
                           // width), looping so the wings keep flapping
@@ -10419,10 +10667,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                             fit: BoxFit.contain,
                           ),
                         )
-                      : JeevantGiftFallback(
-                          giftName: gift['name']?.toString() ?? 'Gift',
-                          size: MediaQuery.of(context).size.width * .55,
-                        ),
+                      : const SizedBox.shrink(),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -12796,6 +13043,95 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
+  // Ek combo = ek chat announcement (2026-12-18): taps accumulate,
+  // ek hi message flush hota hai (3s idle / combo khatam), chat
+  // card use xN me dikhata hai. 100 tap = 100 message nahi.
+  void _queueGiftChatAnnouncement({
+    required String giftId,
+    required String giftName,
+    required String receiverId,
+    required String receiverName,
+    required int count,
+    required int winCoins,
+    required int multiplier,
+  }) {
+    final key = '$giftId|$receiverId';
+    final pending = _pendingGiftChat.putIfAbsent(
+      key,
+      () => <String, dynamic>{
+        'gift_name': giftName,
+        'receiver_name': receiverName,
+        'count': 0,
+        'win': 0,
+        'multiplier': 0,
+      },
+    );
+    pending['count'] = (pending['count'] as int) + count;
+    pending['win'] = (pending['win'] as int) + winCoins;
+    if (multiplier > (pending['multiplier'] as int)) {
+      pending['multiplier'] = multiplier;
+    }
+    _giftChatFlushTimer?.cancel();
+    _giftChatFlushTimer = Timer(
+      const Duration(seconds: 3),
+      _flushGiftChatAnnouncements,
+    );
+  }
+
+  void _flushGiftChatAnnouncements() {
+    if (_pendingGiftChat.isEmpty) return;
+    final pending = Map<String, Map<String, dynamic>>.from(_pendingGiftChat);
+    _pendingGiftChat.clear();
+    for (final entry in pending.values) {
+      final count = entry['count'] as int;
+      final win = entry['win'] as int;
+      final multiplier = entry['multiplier'] as int;
+      final name = count > 1
+          ? '${entry['gift_name']} x$count'
+          : entry['gift_name'].toString();
+      final winSuffix = win > 0
+          ? ' 🎉 Lucky win: +$win coins (${multiplier}×)!'
+          : '';
+      unawaited(
+        widget.state.backend.sendRoomMessage(
+          roomId: widget.room.id,
+          userId: widget.state.userId,
+          text:
+              '🎁 ${widget.state.displayName} sent $name to ${entry['receiver_name']}$winSuffix',
+        ),
+      );
+    }
+  }
+
+  // Server win aate hi counting strip/win orb update (2026-12-18):
+  // instant strip pehle dikhti hai, multiplier baad me judta hai.
+  void _recordGiftWin({
+    required String giftId,
+    required String receiverId,
+    required int multiplier,
+    required int winCoins,
+  }) {
+    if (multiplier <= 0 && winCoins <= 0) return;
+    for (final e in _jeevantEffects) {
+      final key = e['key']?.toString() ?? '';
+      if (key.startsWith('${widget.state.userId}:$giftId:') &&
+          key.split(':').last.split(',').contains(receiverId)) {
+        e['multiplier'] = multiplier;
+        e['win_coins'] = winCoins;
+      }
+    }
+    if (mounted && multiplier > 5) setState(() {});
+  }
+
+  void _scheduleGiftRefresh() {
+    _giftRefreshTimer?.cancel();
+    _giftRefreshTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      unawaited(widget.state.refreshIdLevel(notify: false));
+      unawaited(_loadRoomGiftRanking());
+    });
+  }
+
   Future<bool> _sendGiftByDefinition(
     Map<String, dynamic> gift,
     String receiverId, {
@@ -12812,13 +13148,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // Optimistic: gift shows the instant the user taps send, coins cut
     // at once; the server response below confirms/corrects the balance.
     final optimisticCost = giftCost * count;
-    final coinsBefore = widget.state.coins;
-    if (coinsBefore >= optimisticCost) {
-      widget.state.setCoinBalance(coinsBefore - optimisticCost);
+    // Har tap turant kata (2026-12-18): 100 lagatar tap me balance
+    // pending charge dikhata hai, koi tap purane balance par pass
+    // hokar server par drop nahi hota.
+    _giftSendsInFlight++;
+    if (widget.state.coins >= optimisticCost) {
+      widget.state.setCoinBalance(widget.state.coins - optimisticCost);
     }
     if (playEffect) {
       _playGiftEffect(
-        gift,
+        <String, dynamic>{
+          ...gift,
+          'count': count,
+          'jeevant_count': count,
+          'jeevant_total_cost': optimisticCost,
+        },
         receiverId: receiverId,
         senderId: widget.state.userId,
       );
@@ -12834,7 +13178,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         count: count,
       );
     } catch (_) {
-      widget.state.setCoinBalance(coinsBefore);
+      _giftSendsInFlight--;
+      // Refund sirf is tap ka, current balance par (purana snapshot
+      // wapas rakhne se baaki taps ka charge gayab ho jata tha).
+      widget.state.setCoinBalance(widget.state.coins + optimisticCost);
       // _json throws on a network drop; a failed send must show a
       // snackbar instead of crashing the gift flow.
       if (mounted) {
@@ -12911,7 +13258,36 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           );
         }
       }
-      widget.state.setCoinBalance(remoteBalance);
+      _giftSendsInFlight--;
+      if (_giftSendsInFlight <= 0) {
+        _giftSendsInFlight = 0;
+        widget.state.setCoinBalance(remoteBalance);
+      } else if (luckyWinCoins > 0) {
+        // Beech wale responses ka absolute balance purana ho sakta
+        // hai; sirf win judta hai, aakhri response sach bolega.
+        widget.state.setCoinBalance(widget.state.coins + luckyWinCoins);
+      }
+      _recordGiftWin(
+        giftId: giftId,
+        receiverId: receiverId,
+        multiplier: luckyMultiplier,
+        winCoins: luckyWinCoins,
+      );
+      // Apna 100x-2000x win bhi upar banner me (2026-12-18).
+      if (TopRoomBanner.luckyBannerInRange(luckyMultiplier) &&
+          luckyWinCoins > 0) {
+        _enqueueTopBanner(
+          text:
+              '${widget.state.displayName}\nWin $luckyWinCoins by sending ${gift['name'] ?? 'Gift'}',
+          key: 'lucky:${committedEventId.isNotEmpty ? committedEventId : '$giftId:$receiverId:${DateTime.now().millisecondsSinceEpoch}'}',
+          kind: TopBannerKind.lucky,
+          multiplier: luckyMultiplier,
+          priority: true,
+          avatarUrl: (widget.state.avatarKey?.isNotEmpty == true)
+              ? widget.state.backend.fileUrl(widget.state.avatarKey!)
+              : null,
+        );
+      }
       final videoKey = (gift['video_key'] ?? gift['videoKey'] ?? '')
           .toString()
           .trim();
@@ -12938,16 +13314,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       // A Lucky win is announced in the same message, so the whole room
       // sees it (the receiver's screen also shows a win banner when the
       // gift plays).
-      final winSuffix = luckyWinCoins > 0
-          ? ' 🎉 Lucky win: +$luckyWinCoins coins (${luckyMultiplier}×)!'
-          : '';
-      unawaited(
-        widget.state.backend.sendRoomMessage(
-          roomId: widget.room.id,
-          userId: widget.state.userId,
-          text:
-              '🎁 ${widget.state.displayName} sent $giftName to $receiverName$winSuffix',
-        ),
+      // Chat: ek combo = ek card. Announcement accumulate hokar
+      // ek message me jata hai (Lucky win: +$luckyWinCoins coins
+      // wala hissa flush me judta hai).
+      _queueGiftChatAnnouncement(
+        giftId: giftId,
+        giftName: (gift['name'] ?? 'Gift').toString(),
+        receiverId: receiverId,
+        receiverName: receiverName,
+        count: sentCount,
+        winCoins: luckyWinCoins,
+        multiplier: luckyMultiplier,
       );
       if (playEffect) {
         // Fly effect already played optimistically on tap; only the
@@ -12986,25 +13363,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           giftName: giftName,
         );
       }
-      await widget.state.refreshIdLevel(notify: false);
-      if (!mounted) return false;
-      unawaited(_loadRoomGiftRanking());
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            // Lucky win (Vinay, 2026-11-22): the sender's win is the
-            // headline — it replaces the plain "sent" snackbar.
-            luckyWinCoins > 0
-                ? '🎉 Lucky win! You won $luckyWinCoins coins (${luckyMultiplier}×)!'
-                : displayGiftName +
-                      ' sent • ' +
-                      sentTotal.toString() +
-                      ' coins',
-          ),
-        ),
-      );
+      // Kaali win patti band (2026-12-18): success snackbar nahi,
+      // counting strip + chat card + (100x-2000x) banner hi dikhega.
+      // Ranking/level refresh debounce: 100 tap = 100 call nahi.
+      _scheduleGiftRefresh();
       return true;
     }
+    _giftSendsInFlight--;
+    widget.state.setCoinBalance(widget.state.coins + optimisticCost);
     if (!mounted) return false;
     final error = result?['error']?.toString() ?? '';
     ScaffoldMessenger.of(context).showSnackBar(
@@ -13034,7 +13400,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // restart could not resurrect the button, so the combo died after
     // one press (Vinay, 2026-11-22). Ignore the ring while a send is
     // running; the send restarts the ring when it lands.
-    if (!mounted || _giftComboSending) return;
+    if (!mounted || _giftComboSending > 0 || _giftComboQueuedTaps > 0) return;
     setState(() {
       _giftComboGifts = null;
       _giftComboRecipientIds = null;
@@ -13056,74 +13422,117 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         recipientIds.isEmpty) {
       return;
     }
-    // Every tap sends (combo parallel): taps are never dropped while a
-    // previous batch is still in flight.
-    _giftComboSending = true;
+    _giftComboLastTapAt = DateTime.now();
+    _startGiftComboTimer();
+    if (!widget.state.backendConnected) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Connect to the server to send a gift')),
+      );
+      return;
+    }
+    final perTapCost =
+        gifts.fold<int>(
+          0,
+          (total, gift) =>
+              total +
+              (int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0),
+        ) *
+        recipientIds.length *
+        _giftComboCount;
+    // Queued taps are not charged yet, so they reserve balance here;
+    // a tap the wallet cannot cover never counts (2026-12-18).
+    final available = widget.state.coins - _giftComboQueuedTaps * perTapCost;
+    if (available < perTapCost) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Not enough coins — need $perTapCost, you have ${widget.state.coins}.',
+          ),
+        ),
+      );
+      return;
+    }
+    // Counting and the big gift update on EVERY tap instantly; only
+    // the server send is batched by the queue flush below.
+    final optimisticCopies =
+        gifts.length * recipientIds.length * _giftComboCount;
+    if (mounted) {
+      setState(() => _giftComboTotal += optimisticCopies);
+    }
+    for (final gift in gifts) {
+      final isFlyGift =
+          (gift['video_key']?.toString().trim() ?? '').isEmpty &&
+          (gift['glb_key']?.toString().trim() ?? '').isEmpty;
+      if (isFlyGift) {
+        _playGiftEffect(
+          <String, dynamic>{
+            ...gift,
+            'count': _giftComboCount,
+            'jeevant_count': _giftComboCount * recipientIds.length,
+            'jeevant_total_cost':
+                (int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0) *
+                _giftComboCount *
+                recipientIds.length,
+          },
+          receiverId: recipientIds.first,
+          receiverIds: recipientIds,
+          senderId: widget.state.userId,
+        );
+      }
+    }
+    _giftComboQueuedTaps++;
+    _giftComboFlushTimer ??= Timer(
+      const Duration(milliseconds: 350),
+      () {
+        _giftComboFlushTimer = null;
+        unawaited(_flushGiftComboQueue());
+      },
+    );
+  }
+
+  /// One batched send for every tap queued in the last 350ms
+  /// (2026-12-18): 100 taps become a handful of count=N sends, each
+  /// charged exactly once by the server, so no tap is dropped the
+  /// way 100 parallel requests were (x88/x89 in emulator checks).
+  Future<void> _flushGiftComboQueue() async {
+    if (_giftComboFlushing || _giftComboQueuedTaps <= 0) return;
+    final gifts = _giftComboGifts;
+    final recipientIds = _giftComboRecipientIds;
+    if (gifts == null ||
+        gifts.isEmpty ||
+        recipientIds == null ||
+        recipientIds.isEmpty) {
+      _giftComboQueuedTaps = 0;
+      return;
+    }
+    _giftComboFlushing = true;
+    _giftComboSending++;
+    final taps = _giftComboQueuedTaps;
+    _giftComboQueuedTaps = 0;
+    final batchCount = _giftComboCount * taps;
+    final optimisticCopies = gifts.length * recipientIds.length * batchCount;
     var sentCopies = 0;
     try {
-      // Touching the combo button restarts the 5s timer, whether or not
-      // this press can afford the send.
-      _startGiftComboTimer();
-      if (!widget.state.backendConnected) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Connect to the server to send a gift')),
-        );
-        return;
-      }
-      final totalCost =
-          gifts.fold<int>(
-            0,
-            (total, gift) =>
-                total +
-                (int.tryParse(gift['coin_cost']?.toString() ?? '') ?? 0),
-          ) *
-          recipientIds.length *
-          _giftComboCount;
-      if (widget.state.coins < totalCost) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Not enough coins — need $totalCost, you have ${widget.state.coins}.',
-            ),
-          ),
-        );
-        return;
-      }
-      // Split send (Vinay, 2026-11-22): same as the gift-box bulk send —
-      // fly-effect gifts play ONE split effect for the whole batch below
-      // (one gift in the centre that splits to every receiver's DP);
-      // video/GLB gifts keep their per-recipient dialog.
       final flyGifts = <Map<String, dynamic>>[];
       for (final gift in gifts) {
         final isFlyGift =
             (gift['video_key']?.toString().trim() ?? '').isEmpty &&
             (gift['glb_key']?.toString().trim() ?? '').isEmpty;
-        if (isFlyGift) {
-          // Instant split effect on tap, sends run in parallel below.
-          _playGiftEffect(
-            gift,
-            receiverId: recipientIds.first,
-            receiverIds: recipientIds,
-            senderId: widget.state.userId,
-          );
-        }
         final results = await Future.wait<bool>([
           for (final id in recipientIds)
             _sendGiftByDefinition(
               gift,
               id,
-              count: _giftComboCount,
+              count: batchCount,
               playEffect: !isFlyGift,
             ),
         ]);
-        if (!results.contains(true)) return;
-        sentCopies += _giftComboCount * results.where((r) => r).length;
-        if (isFlyGift) flyGifts.add(gift);
+        sentCopies += batchCount * results.where((r) => r).length;
+        if (isFlyGift && results.contains(true)) flyGifts.add(gift);
       }
       if (mounted && flyGifts.isNotEmpty && sentCopies > 0) {
-        // Split effect already played instantly on tap.
         final firstReceiver = membersBySeat.values.firstWhere(
           (member) => member['user_id']?.toString() == recipientIds.first,
           orElse: () => <String, dynamic>{},
@@ -13139,28 +13548,35 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         final firstGift = flyGifts.first;
         _showGiftRibbon(
           event: <String, dynamic>{
-            'gift_name': _giftComboCount > 1
-                ? '${firstGift['name'] ?? 'Gift'} x$_giftComboCount'
+            'gift_name': batchCount > 1
+                ? '${firstGift['name'] ?? 'Gift'} x$batchCount'
                 : (firstGift['name'] ?? 'Gift').toString(),
           },
           senderName: widget.state.displayName,
           receiverName: firstReceiverName,
-          giftName: _giftComboCount > 1
-              ? '${firstGift['name'] ?? 'Gift'} x$_giftComboCount'
+          giftName: batchCount > 1
+              ? '${firstGift['name'] ?? 'Gift'} x$batchCount'
               : (firstGift['name'] ?? 'Gift').toString(),
         );
       }
-      if (mounted && sentCopies > 0) {
-        setState(() => _giftComboTotal += sentCopies);
-        _startGiftComboTimer();
+      if (mounted && sentCopies < optimisticCopies) {
+        setState(
+          () => _giftComboTotal -= (optimisticCopies - sentCopies),
+        );
       }
     } finally {
-      _giftComboSending = false;
-      // Nothing was sent and the ring already drained while the send
-      // was running (its hide was ignored — see _hideGiftCombo), so
-      // the button would otherwise sit there with a dead ring. A
-      // failed combo hides, as it did before.
-      if (mounted && sentCopies == 0) _hideGiftCombo();
+      _giftComboSending--;
+      _giftComboFlushing = false;
+      if (_giftComboQueuedTaps > 0) {
+        unawaited(_flushGiftComboQueue());
+      } else if (mounted &&
+          _giftComboSending <= 0 &&
+          _giftComboLastTapAt != null &&
+          DateTime.now().difference(_giftComboLastTapAt!) >=
+              const Duration(seconds: 5)) {
+        _flushGiftChatAnnouncements();
+        _hideGiftCombo();
+      }
     }
   }
 
@@ -13283,12 +13699,16 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             // Strong security (Vinay, 2026-11-22): the server blocks
             // gaaliyan, porn, political content and other apps' names.
             final blocked = result?['error'] == 'content_blocked';
+            // 403 chat_banned: saaf bolo ki chat 2 ghante band hai,
+            // generic connection wala toast user ko gumrah karta tha.
+            final banMessage = chatBanMessage(result);
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
-                  blocked
-                      ? 'Ye message nahi bheja ja sakta — isme mana kiya hua shabd hai.'
-                      : 'Message was not sent. Check your connection.',
+                  banMessage ??
+                      (blocked
+                          ? 'Ye message nahi bheja ja sakta — isme mana kiya hua shabd hai.'
+                          : 'Message was not sent. Check your connection.'),
                 ),
               ),
             );
@@ -13686,8 +14106,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         userId: widget.state.userId,
         imageKey: key,
       );
-      if (result == null || result['ok'] != true)
+      if (result == null || result['ok'] != true) {
+        final banMessage = chatBanMessage(result);
+        if (banMessage != null) {
+          if (mounted)
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(banMessage)),
+            );
+          return;
+        }
         throw StateError('send_failed');
+      }
       if (!mounted) return;
       final serverMessage = result['message'];
       final message = serverMessage is Map
@@ -13806,6 +14235,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final spec = SeatLayoutSpec.forCount(roomSeatCount);
+    // Ek combo = ek chat card (2026-12-18): gift lines collapse.
+    final displayChat = coalesceGiftChatMessages(chat);
     final typingMode = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return PopScope<void>(
@@ -13993,6 +14424,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           ],
         ),
         body: Stack(
+          key: _roomStackKey,
           children: [
             // Official room theme (Mr. Wrong, 2026-12-06): bundled 3D black
             // dragon image as the room background. A server custom theme
@@ -14358,6 +14790,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                               TopBannerKind.event,
                           rocketLevel:
                               _currentTopBanner!['rocket_level'] as int?,
+                          multiplier:
+                              _currentTopBanner!['multiplier'] as int?,
                           avatarUrl: _currentTopBanner!['avatar_url']
                               ?.toString(),
                           onTap:
@@ -14462,14 +14896,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                         final isMicBlocked = mine
                             ? muted
                             : (!micOn || roomMutedSeats.contains(seat));
-                        final showGiftImpact =
-                            memberId.isNotEmpty &&
-                            activeGiftReceiverIds.contains(memberId) &&
-                            activeGiftEffect != null &&
-                            effectsEnabled &&
-                            giftEffectsEnabled;
-
                         return SizedBox(
+                          key: seatUserId.isEmpty
+                              ? null
+                              : _seatGiftKeys.putIfAbsent(
+                                  seatUserId,
+                                  () => GlobalKey(),
+                                ),
                           width: seatWidth,
                           child: InkWell(
                             borderRadius: BorderRadius.circular(20),
@@ -14589,13 +15022,6 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                                               : 13,
                                                           color: Colors.white,
                                                         ),
-                                                        if (showGiftImpact)
-                                                          Positioned.fill(
-                                                            child:
-                                                                _buildSeatGiftImpactEffect(
-                                                                  diameter,
-                                                                ),
-                                                          ),
                                                       ],
                                                     ),
                                                   ),
@@ -14920,7 +15346,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                               key: const Key('room-chat-list'),
                               controller: roomChatScrollController,
                               padding: const EdgeInsets.only(bottom: 14),
-                              itemCount: chat.length + 1,
+                              itemCount: displayChat.length + 1,
                               itemBuilder: (context, index) {
                                 if (index == 0) {
                                   return Column(
@@ -15059,10 +15485,55 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                                     ],
                                   );
                                 }
-                                final message = chat[index - 1];
+                                final message = displayChat[index - 1];
                                 // System note ("Room chat clear", Mr. Wrong,
                                 // 2026-12-05): chat area ke beech me grey text,
                                 // na avatar na naam — sirf note dikhe.
+                                if (message['gift_card'] == true) {
+                                  return Padding(
+                                    key: Key('room-chat-message-$index'),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      0,
+                                      7,
+                                      76,
+                                      7,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 280,
+                                        ),
+                                        child: JeevantGiftChatCard(
+                                          senderName:
+                                              message['gift_card_sender']
+                                                      ?.toString() ??
+                                                  'User',
+                                          receiverName:
+                                              message['gift_card_receiver']
+                                                      ?.toString() ??
+                                                  'User',
+                                          giftName:
+                                              message['gift_card_gift']
+                                                      ?.toString() ??
+                                                  'Gift',
+                                          count:
+                                              (message['gift_card_count']
+                                                      as int?) ??
+                                                  1,
+                                          winCoins:
+                                              (message['gift_card_win']
+                                                      as int?) ??
+                                                  0,
+                                          multiplier:
+                                              (message['gift_card_multiplier']
+                                                      as int?) ??
+                                                  0,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
                                 if (message['system_note'] == true) {
                                   return Padding(
                                     padding: const EdgeInsets.symmetric(
@@ -15625,7 +16096,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-            if (activeGiftRibbon != null && effectsEnabled && giftBannerEnabled)
+            if (activeGiftRibbon != null &&
+                (int.tryParse(activeGiftRibbon?['vip_level']?.toString() ?? '') ?? 0) > 0 &&
+                effectsEnabled &&
+                giftBannerEnabled)
               Positioned(
                 // Gift ribbon banner (sender's VIP tier): full-width
                 // banner with the VIP level BIG and bold, sender ->
@@ -15657,6 +16131,22 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+            // Big gift overlay: har receiver ke liye ek copy, sab
+            // parallel centre se apni seat ki taraf (2026-12-18).
+            if (_giftFlights.isNotEmpty &&
+                effectsEnabled &&
+                giftEffectsEnabled)
+              for (final flight in _giftFlights)
+                Positioned.fill(
+                  key: Key('room-gift-overlay-${flight['seq']}'),
+                  child: Center(
+                    child: _buildGiftOverlayEffect(
+                      flight['receiver_id']?.toString() ?? '',
+                      flight['gift'] as Map<String, dynamic>?,
+                      flight['seq'] as int?,
+                    ),
+                  ),
+                ),
             // Jeevant rain + win orb + counting strips (2026-12-17)
             if (_jeevantEffects.isNotEmpty && effectsEnabled && giftEffectsEnabled)
               Positioned.fill(

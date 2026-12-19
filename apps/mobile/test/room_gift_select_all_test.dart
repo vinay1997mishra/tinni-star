@@ -84,9 +84,9 @@ void main() {
     final consumer = source.substring(consumerStart, consumerEnd);
     expect(
       consumer,
-      contains('final sent = await _sendGiftByDefinition(\n          gift,\n          id,\n          count: comboCount,\n          playEffect: !isFlyGift,\n        );'),
+      contains('_sendGiftByDefinition(\n            gift,\n            id,\n            count: comboCount,\n            playEffect: !isFlyGift,\n          ),'),
     );
-    expect(consumer, contains('if (!sent) return;'));
+    expect(consumer, contains("if (!results.contains(true)) return;"));
   });
 
   test('recipient row shows only 7 DPs at a time, the rest by sliding right', () {

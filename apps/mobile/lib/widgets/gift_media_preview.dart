@@ -6,6 +6,7 @@ import 'package:model_viewer_plus/model_viewer_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../infra/backend_api.dart';
+import '../infra/bundled_lucky_gifts.dart';
 import '../infra/gift_media_cache.dart';
 
 class GiftMediaPreview extends StatefulWidget {
@@ -43,7 +44,6 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
   // PNG lives on the phone disk and shows instantly with no network.
   File? _cachedImageFile;
 
-
   @override
   void initState() {
     super.initState();
@@ -72,13 +72,18 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
     // about 1.4s, so a fresh full-size PNG never arrived in time and
     // the sent gift showed no photo in the room. The 256px thumb is
     // on screen first; the full-size art swaps in when it lands.
-    final thumbFile =
-        await GiftMediaCache.instance.fileFor(widget.backend, key);
+    final thumbFile = await GiftMediaCache.instance.fileFor(
+      widget.backend,
+      key,
+    );
     if (!mounted || widget.assetKey.trim() != key) return;
     if (thumbFile != null) setState(() => _cachedImageFile = thumbFile);
     if (widget.fullSize) {
-      final fullFile = await GiftMediaCache.instance
-          .fileFor(widget.backend, key, fullSize: true);
+      final fullFile = await GiftMediaCache.instance.fileFor(
+        widget.backend,
+        key,
+        fullSize: true,
+      );
       if (!mounted || fullFile == null) return;
       if (widget.assetKey.trim() != key) return;
       setState(() => _cachedImageFile = fullFile);
@@ -140,6 +145,27 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
       return Image.asset(localAsset, fit: widget.fit);
     }
 
+    // Bundled Lucky art (2026-12-18): Lucky gift app ke andar hai,
+    // tile turant bundled image se — server wait nahi. Bade
+    // overlay me bundled pehle dikhta hai, full-size server art
+    // peeche se aakar upar swap ho jata hai (design wahi).
+    final bundled = bundledLuckyAssetFor(widget.assetKey);
+    if (bundled != null && !widget.fullSize) {
+      return Image.asset(bundled, fit: widget.fit);
+    }
+    if (bundled != null && widget.fullSize) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(bundled, fit: widget.fit),
+          _remoteArt(transparentUntilLoaded: true),
+        ],
+      );
+    }
+    return _remoteArt(transparentUntilLoaded: false);
+  }
+
+  Widget _remoteArt({required bool transparentUntilLoaded}) {
     final assetKey = widget.assetKey.trim();
     if (assetKey.isNotEmpty) {
       // Disk-cached tile (Tinni, 2026-12-07): Image.file when the PNG is
@@ -158,6 +184,12 @@ class _GiftMediaPreviewState extends State<GiftMediaPreview> {
           gaplessPlayback: true,
           errorBuilder: (_, __, ___) => _blankFallback(),
         );
+      }
+      if (transparentUntilLoaded && _cachedImageFile == null) {
+        // Bundled art peeche dikh raha hai; full art disk me aate
+        // hi upar aayega. Network thumb upar mat chadhao — wahi
+        // design do baar load hoga, speed ghategi.
+        return const SizedBox.shrink();
       }
       // Instant thumb (2026-12-14): while the permanent disk copy
       // downloads, the small thumb streams straight from this app's

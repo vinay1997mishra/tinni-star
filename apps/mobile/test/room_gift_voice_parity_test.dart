@@ -73,8 +73,8 @@ void main() {
     expect(categoryRow, greaterThanOrEqualTo(0));
     expect(recipientRow, greaterThan(categoryRow));
 
-    expect(source, contains('activeGiftReceiverIds.contains(memberId)'));
-    expect(source, contains('_buildSeatGiftImpactEffect'));
+    expect(source, contains('for (final flight in _giftFlights)'));
+    expect(source, contains('_buildGiftOverlayEffect'));
     expect(source, contains('activeGiftReceiverAvatarKey'));
     expect(source, contains('speakingLevelsListenable'));
     expect(source, contains('_LiveMicWaves'));
@@ -143,10 +143,10 @@ void main() {
       expect(
         sendFlow,
         contains(
-          '_playGiftEffect(\n        gift,\n        receiverId: receiverId,\n        senderId: widget.state.userId,\n      );',
+          '_playGiftEffect(\n        <String, dynamic>{\n          ...gift,',
         ),
       );
-      expect(sendFlow, contains('sendRoomMessage('));
+      expect(sendFlow, contains('_queueGiftChatAnnouncement('));
       expect(
         source,
         contains(
@@ -197,7 +197,7 @@ void main() {
     // 2026-12-07: emoji mat laga) — a gift without an image shows a
     // blank box.
     final room = File('lib/screens/room_screen.dart').readAsStringSync();
-    final start = room.indexOf('Widget _buildSeatGiftImpactEffect');
+    final start = room.indexOf('Widget _buildGiftOverlayEffect');
     final end = room.indexOf('Color get _seatThemeAccent', start);
     expect(start, greaterThanOrEqualTo(0));
     expect(end, greaterThan(start));
@@ -227,7 +227,7 @@ void main() {
     // The effect tracks a SET of receivers, not one receiver.
     expect(room, contains('Set<String> activeGiftReceiverIds'));
     expect(room, isNot(contains('String? activeGiftReceiverId;')));
-    expect(room, contains('activeGiftReceiverIds.contains(memberId)'));
+    expect(room, contains('for (final flight in _giftFlights)'));
 
     // _playGiftEffect takes all receiver ids + the sender, and
     // coalesces the other copies of the same batch (same gift, same
@@ -269,15 +269,15 @@ void main() {
     expect(send, contains("result?['lucky_win_coins']"));
     // The room chat message carries the win, so the whole room sees it.
     expect(send, contains('Lucky win: +\$luckyWinCoins coins'));
-    // The sender's win snackbar replaces the plain "sent" snackbar.
-    expect(send, contains('Lucky win! You won \$luckyWinCoins coins'));
+    // Kaali win patti band: no success snackbar any more.
+    expect(send, isNot(contains('Lucky win! You won')));
 
     // The win banner helper exists and is wired into both receiver
     // paths (the 3s poll and the LiveKit live event), so every member
     // sees the win when the gift plays.
     expect(room, contains('void _showLuckyWinAnnouncement('));
     expect(room, contains("event['lucky_win_coins']"));
-    expect(room, contains('won \$winCoins coins on a Lucky \$giftName'));
+    expect(room, contains('Win \$winCoins by sending \$giftName'));
     expect(room, contains('_showLuckyWinAnnouncement(\n          event,'));
     expect(
       room,
