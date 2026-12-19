@@ -323,6 +323,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   // the first. Capped at 4 so the phone stays smooth.
   final List<Map<String, dynamic>> _jeevantEffects = [];
   int _jeevantSeq = 0;
+  // Gift flight stream (2026-12-19): har copy apni alag flight hai.
+  // Pehle ek hi tween har combo tap par restart ho jata tha, isliye
+  // gift centre se seat ki taraf jaata saaf dikhta hi nahi tha aur
+  // x120 batch me sirf ek gift dikhta tha. Ab har copy bada centre
+  // me aakar apni seat tak udti hai, ek ke peeche ek stream me.
+  final List<Map<String, dynamic>> _giftFlights = [];
+  int _giftFlightSeq = 0;
+  final List<Timer> _giftFlightTimers = [];
   // Screen-level gift overlay (2026-12-18): the big gift lives in the
   // room Stack, never inside a seat. Seat keys only tell the overlay
   // where each receiver's seat is, so the gift can fly there after
@@ -3973,6 +3981,10 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     unawaited(_disconnectGameLive());
     arrivalEffectTimer?.cancel();
     giftEffectTimer?.cancel();
+    for (final timer in _giftFlightTimers) {
+      timer.cancel();
+    }
+    _giftFlightTimers.clear();
     giftRibbonTimer?.cancel();
     _giftChatFlushTimer?.cancel();
     _giftRefreshTimer?.cancel();
@@ -5146,6 +5158,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           1,
                           7,
                           77,
+                          120,
                           177,
                           777,
                           7777,
@@ -10142,6 +10155,53 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     return null;
   }
 
+  void _spawnGiftFlights(
+    Map<String, dynamic> gift,
+    List<String> receiverIds,
+    int copiesPerReceiver,
+  ) {
+    if (receiverIds.isEmpty) return;
+    final total = (copiesPerReceiver.clamp(1, 7777) * receiverIds.length)
+        .clamp(1, 240);
+    // 120 copy: har 200ms ek flight, aakhri 23.8s par shuru, flight
+    // 1.5s — pure 120 show 30 second ke andar, seat ki taraf jaate hue.
+    final intervalMs = total <= 1
+        ? 0
+        : (24000 ~/ total).clamp(90, 220);
+    for (var i = 0; i < total; i++) {
+      final receiverId = receiverIds[i % receiverIds.length];
+      final seq = ++_giftFlightSeq;
+      void launch() {
+        if (!mounted) return;
+        final flight = <String, dynamic>{
+          'seq': seq,
+          'gift': Map<String, dynamic>.from(gift),
+          'receiver_id': receiverId,
+        };
+        setState(() {
+          _giftFlights.add(flight);
+          while (_giftFlights.length > 18) {
+            _giftFlights.removeAt(0);
+          }
+        });
+        _giftFlightTimers.add(
+          Timer(const Duration(milliseconds: 1700), () {
+            if (!mounted) return;
+            setState(() => _giftFlights.remove(flight));
+          }),
+        );
+      }
+
+      if (i == 0 || intervalMs == 0) {
+        launch();
+      } else {
+        _giftFlightTimers.add(
+          Timer(Duration(milliseconds: intervalMs * i), launch),
+        );
+      }
+    }
+  }
+
   void _playGiftEffect(
     Map<String, dynamic> gift, {
     required String receiverId,
@@ -10289,6 +10349,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         _giftEffectStartedAt = now;
         giftEffectSequence++;
       });
+    }
+    // Flight stream: is send ki har copy seat ki taraf udti dikhe.
+    // Combo tap (count 1) par ek flight turant; x120 batch par 120
+    // flight ek ke peeche ek, poori stream 30 second ke andar.
+    // sameBatch wali dusri copy dobara stream nahi banati.
+    if (!sameBatch) {
+      _spawnGiftFlights(gift, ids.toList(), jeevantPerReceiver);
     }
     // Dragon gifts (Vinay, 2026-11-22): the dragon flies in the
     // centre for 2 seconds, then 1 second to the receiver's DP —
@@ -10471,8 +10538,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   // (62% chaudai) hold, phir receiver seat ki taraf flight. Pehle ye
   // seat ke CircleAvatar ke andar Positioned.fill me band tha, isliye
   // .62 likha hone par bhi gift seat jitna chhota/clip dikhta tha.
-  Widget _buildGiftOverlayEffect(String receiverId) {
-    final gift = activeGiftEffect;
+  Widget _buildGiftOverlayEffect(String receiverId, [Map<String, dynamic>? flightGift, int? flightSeq]) {
+    final gift = flightGift ?? activeGiftEffect;
     if (gift == null) return const SizedBox.shrink();
     // Glass gifts (Vinay, 2026-11-22): when the gift has an R2 image
     // (asset_key), the flying gift IS that 3D glass image, not the emoji.
@@ -10495,9 +10562,9 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     final isDragon = _isDragonGift(gift);
     return IgnorePointer(
       child: TweenAnimationBuilder<double>(
-        key: ValueKey<int>(giftEffectSequence),
+        key: ValueKey<int>(flightSeq ?? giftEffectSequence),
         tween: Tween<double>(begin: 0, end: 1),
-        duration: Duration(milliseconds: isDragon ? 3000 : 900),
+        duration: Duration(milliseconds: isDragon ? 3000 : 1500),
         curve: Curves.easeOutCubic,
         builder: (context, value, child) {
           // Small gifts (Vinay, 2026-11-22): the gift goes to the
@@ -10506,7 +10573,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           // tween stays at the centre (pop-in only); flight starts
           // after that. Dragons hold longer: 2 of the 3 seconds in
           // the centre, wings flapping, then 1 second to the DP.
-          final holdEnd = isDragon ? 0.67 : 0.55;
+          final holdEnd = isDragon ? 0.67 : 0.35;
           final flight = value < holdEnd
               ? 0.0
               : ((value - holdEnd) / (1 - holdEnd)).clamp(0.0, 1.0).toDouble();
@@ -16066,14 +16133,18 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
               ),
             // Big gift overlay: har receiver ke liye ek copy, sab
             // parallel centre se apni seat ki taraf (2026-12-18).
-            if (activeGiftEffect != null &&
+            if (_giftFlights.isNotEmpty &&
                 effectsEnabled &&
                 giftEffectsEnabled)
-              for (final receiverId in activeGiftReceiverIds)
+              for (final flight in _giftFlights)
                 Positioned.fill(
-                  key: Key('room-gift-overlay-$receiverId'),
+                  key: Key('room-gift-overlay-${flight['seq']}'),
                   child: Center(
-                    child: _buildGiftOverlayEffect(receiverId),
+                    child: _buildGiftOverlayEffect(
+                      flight['receiver_id']?.toString() ?? '',
+                      flight['gift'] as Map<String, dynamic>?,
+                      flight['seq'] as int?,
+                    ),
                   ),
                 ),
             // Jeevant rain + win orb + counting strips (2026-12-17)
