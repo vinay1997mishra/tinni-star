@@ -4580,6 +4580,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     ];
     final selection = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
+      // Combo speed (2026-12-20): sheet band hone ki deri gift
+      // sending me judti hai, isliye sheet turant band ho.
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 180),
+        reverseDuration: Duration(milliseconds: 120),
+      ),
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black54,
@@ -20468,8 +20474,8 @@ class _BulkGiftFlightPainter extends CustomPainter {
       // kar lambi keede jaisi patti ban jati thi, har gift alag
       // saaf dikhna chahiye.
       final visualTotal = total > 30 ? 30 : total;
-      final launchSpanMs = total <= 20 ? 370 : 800;
-      final flightMs = total <= 20 ? 600 : 700;
+      final launchSpanMs = total <= 20 ? 370 : 600;
+      final flightMs = 600;
       for (var i = 0; i < visualTotal; i++) {
         final delayMs = launchSpanMs * i / visualTotal;
         final local = ((elapsedMs - delayMs) / flightMs).clamp(0.0, 1.0);
