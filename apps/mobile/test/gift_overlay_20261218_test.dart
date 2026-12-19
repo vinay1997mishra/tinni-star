@@ -194,8 +194,12 @@ void main() {
     expect(backend, contains('maxConnectionsPerHost = 32'));
     expect(room, contains('isDragon ? 3000 : (durationMs ?? 1500)'));
     expect(room, contains('final bulk = total > 1;'));
-    expect(room, contains("'duration_ms': 600,"));
-    expect(room, contains('Timer(const Duration(milliseconds: 16), launchBatch)'));
+    // Ek hi paint layer saari copies udata hai, har copy ka alag
+    // widget nahi — warna 120 widget rebuild se stream 2 second se
+    // zyada khinch jati hai (emulator me naapa gaya).
+    expect(room, contains('_BulkGiftFlightLayer'));
+    expect(room, contains('final launchSpanMs = total <= 1 ? 0 : 370;'));
+    expect(room, contains('(elapsedMs - delayMs) / 600'));
     // Purani 200ms-gap wali 24 second stream gayi.
     expect(room, isNot(contains('(24000 ~/ total).clamp(90, 220);\n    for')));
   });
