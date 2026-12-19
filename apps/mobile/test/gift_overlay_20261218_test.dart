@@ -45,7 +45,7 @@ void main() {
     expect(room, contains('_giftSendsInFlight++'));
     expect(
       room,
-      contains("'jeevant_count': _giftComboCount * recipientIds.length"),
+      contains("'jeevant_count': _giftComboCount * effectiveRecipientIds.length"),
     );
     // Lucky receiver 20 percent, normal 100 percent.
     expect(room, contains('(jeevantCost * 20) ~/ 100'));
@@ -185,14 +185,15 @@ void main() {
     expect(banner, contains("'x\$multiplier Times'"));
     expect(banner, contains('_GoldenWingsPainter'));
     expect(banner, contains("'Pro'"));
-    // Combo 120 sending fast (Mr. Wrong, 2026-12-20): combo bana kar
-    // 120 send me 30 second lagna galat hai. Bulk copies frame-batch
+    // Combo sending fast (Mr. Wrong, 2026-12-20 FINAL): ek baar me
+    // bheja jane wala koi bhi combo (7/77/120/177/777/7777) 1-2
+    // second me hi send hoga, 30 second lagna galat hai. Bulk copies frame-batch
     // me turant nikalti hain, flight 600ms, saari ~1 second ke andar
     // seat DP par. Har touch wala alag send upar check ho chuka.
     final backend = File('lib/infra/backend_api.dart').readAsStringSync();
     expect(backend, contains('maxConnectionsPerHost = 32'));
     expect(room, contains('isDragon ? 3000 : (durationMs ?? 1500)'));
-    expect(room, contains('final bulk = total >= 20;'));
+    expect(room, contains('final bulk = total > 1;'));
     expect(room, contains("'duration_ms': 600,"));
     expect(room, contains('Timer(const Duration(milliseconds: 16), launchBatch)'));
     // Purani 200ms-gap wali 24 second stream gayi.

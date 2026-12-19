@@ -10165,14 +10165,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     if (receiverIds.isEmpty) return;
     final total = (copiesPerReceiver.clamp(1, 7777) * receiverIds.length)
         .clamp(1, 240);
-    // Combo 120 sending fast (Mr. Wrong, 2026-12-20): combo bana kar
-    // 120 send karne me 30 second lagna GALAT hai. Pehle har copy
-    // 200ms gap se nikalti thi, aakhri copy 23.8s par shuru hoti thi.
-    // Ab bulk (20+) copies frame-batch me turant nikalti hain: har
-    // 16ms frame par total/24 copies, saari ~370ms me launch, har
-    // copy ki flight 600ms niche se seat DP tak bina ruke, aakhri
-    // copy bhi ~0.9s me DP par. Ek frame me ek hi setState.
-    final bulk = total >= 20;
+    // Combo sending fast (Mr. Wrong, 2026-12-20 FINAL): ek baar me
+    // bheja jane wala KOI BHI combo (7/77/120/177/777/7777) 1-2
+    // second me hi send hoga, 30 second lagna GALAT hai. Pehle har
+    // copy 200ms gap se nikalti thi, 120 ki aakhri copy 23.8s par
+    // shuru hoti thi. Ab har combo size frame-batch me turant
+    // nikalta hai: har 16ms frame par total/24 copies, saari
+    // ~370ms me launch, har copy ki flight 600ms niche se seat DP
+    // tak bina ruke, aakhri copy bhi ~0.9s me DP par. Ek frame me
+    // ek hi setState. Badi stream (20+) me static image, chhote
+    // combo me asal animation waisa hi.
+    final bulk = total > 1;
     if (bulk) {
       final perTick = (total / 24).ceil();
       var launched = 0;
@@ -10186,7 +10189,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
             'gift': Map<String, dynamic>.from(gift),
             'receiver_id': receiverIds[launched % receiverIds.length],
             'duration_ms': 600,
-            'bulk': true,
+            'bulk': total >= 20,
             'jitter_x': ((seq * 37) % 29) - 14.0,
           });
         }
@@ -10212,39 +10215,25 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       launchBatch();
       return;
     }
-    final intervalMs = total <= 1 ? 0 : (24000 ~/ total).clamp(90, 220);
-    for (var i = 0; i < total; i++) {
-      final receiverId = receiverIds[i % receiverIds.length];
-      final seq = ++_giftFlightSeq;
-      void launch() {
+    // Ek gift (combo touch): usi pal turant ek flight.
+    final seq = ++_giftFlightSeq;
+    final flight = <String, dynamic>{
+      'seq': seq,
+      'gift': Map<String, dynamic>.from(gift),
+      'receiver_id': receiverIds.first,
+    };
+    setState(() {
+      _giftFlights.add(flight);
+      while (_giftFlights.length > 18) {
+        _giftFlights.removeAt(0);
+      }
+    });
+    _giftFlightTimers.add(
+      Timer(const Duration(milliseconds: 1700), () {
         if (!mounted) return;
-        final flight = <String, dynamic>{
-          'seq': seq,
-          'gift': Map<String, dynamic>.from(gift),
-          'receiver_id': receiverId,
-        };
-        setState(() {
-          _giftFlights.add(flight);
-          while (_giftFlights.length > 18) {
-            _giftFlights.removeAt(0);
-          }
-        });
-        _giftFlightTimers.add(
-          Timer(const Duration(milliseconds: 1700), () {
-            if (!mounted) return;
-            setState(() => _giftFlights.remove(flight));
-          }),
-        );
-      }
-
-      if (i == 0 || intervalMs == 0) {
-        launch();
-      } else {
-        _giftFlightTimers.add(
-          Timer(Duration(milliseconds: intervalMs * i), launch),
-        );
-      }
-    }
+        setState(() => _giftFlights.remove(flight));
+      }),
+    );
   }
 
   void _playGiftEffect(
