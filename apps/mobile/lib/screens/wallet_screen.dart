@@ -77,7 +77,7 @@ class _WalletScreenState extends State<WalletScreen> {
                         key: const Key('wallet-coins-card'),
                         icon: Icons.monetization_on_rounded,
                         label: 'Coins',
-                        value: state.coins.toString(),
+                        value: state.walletLoaded ? state.coins.toString() : '…',
                         onTap: () => NavGuard.push<void>(context, 
                           MaterialPageRoute<void>(
                             builder: (_) =>
@@ -92,7 +92,7 @@ class _WalletScreenState extends State<WalletScreen> {
                         key: const Key('wallet-diamonds-card'),
                         icon: Icons.diamond_rounded,
                         label: 'Diamonds',
-                        value: state.diamonds.toString(),
+                        value: state.walletLoaded ? state.diamonds.toString() : '…',
                         onTap: () => NavGuard.push<void>(context, 
                           MaterialPageRoute<void>(
                             builder: (_) =>

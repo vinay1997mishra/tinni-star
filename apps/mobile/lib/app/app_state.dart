@@ -292,6 +292,12 @@ class AppState extends ChangeNotifier {
   // live 0, so the two never agreed until the wallet loaded.
   int diamonds = 0;
 
+  // Pehla asal balance server se aaya ya nahi (2026-12-19): jab tak
+  // nahi aaya, wallet par jhootha 0 nahi dikhega — '…' dikhega.
+  // Cold start par coins/diamonds 0 se shuru hote hain aur asal
+  // balance background fetch se aata hai; us beech ka 0 galat tha.
+  bool walletLoaded = false;
+
   bool weeklySignInReady = false;
   bool weeklySignInLoading = false;
   bool weeklySignInClaimedToday = false;
@@ -891,6 +897,14 @@ class AppState extends ChangeNotifier {
         user['user_id']?.toString().trim() ??
         user['public_id']?.toString().trim() ??
         '';
+    if (incomingId.isNotEmpty && incomingId != userId) {
+      // Dusra user login: purane user ka balance ek pal bhi nahi
+      // dikhega — wallet phir se load hone tak '…' rahega.
+      coins = 0;
+      diamonds = 0;
+      walletLoaded = false;
+      walletLedger.clear();
+    }
     if (incomingId.isNotEmpty) userId = incomingId;
     BackendApi.userId = userId;
     final incomingPublicId = user['public_id']?.toString().trim() ?? '';
@@ -959,8 +973,14 @@ class AppState extends ChangeNotifier {
             countryCode.trim().isEmpty ||
             !const <String>{'male', 'female'}
                 .contains(gender.trim().toLowerCase());
-    coins = int.tryParse(user['coins']?.toString() ?? '') ?? coins;
-    diamonds = int.tryParse(user['diamonds']?.toString() ?? '') ?? diamonds;
+    final sessionCoins = int.tryParse(user['coins']?.toString() ?? '');
+    final sessionDiamonds =
+        int.tryParse(user['diamonds']?.toString() ?? '');
+    if (sessionCoins != null) coins = sessionCoins;
+    if (sessionDiamonds != null) diamonds = sessionDiamonds;
+    if (sessionCoins != null || sessionDiamonds != null) {
+      walletLoaded = true;
+    }
     vipLevel = int.tryParse(user['vip_level']?.toString() ?? '') ?? vipLevel;
     welcomePackSeen =
         (await SharedPreferences.getInstance())
@@ -999,7 +1019,10 @@ class AppState extends ChangeNotifier {
     // Mine/Party showed stale rooms and Create felt dead. Same
     // request count, no extra backend load.
     await Future.wait<void>([
-      loadOptional('wallet', () => refreshWallet(notify: false)),
+      // Wallet notify ke saath (2026-12-19): balance aate hi dikhe,
+      // rooms wali call ke khatam hone ka wait na kare — warna
+      // pehli baar wallet par purana 0 atka rehta tha.
+      loadOptional('wallet', () => refreshWallet()),
       loadOptional('rooms', () async {
         final remoteRooms = await backend.listRooms();
         if (remoteRooms != null) {
@@ -1235,6 +1258,7 @@ class AppState extends ChangeNotifier {
     // Audit fix 2026-12-06 (§5.2 #13): sign-out resets diamonds to 0
     // like coins — the signed-out screen must not show a stale 120.
     diamonds = 0;
+    walletLoaded = false;
     weeklySignInReady = false;
     weeklySignInLoading = false;
     weeklySignInClaimedToday = false;
@@ -1284,7 +1308,38 @@ class AppState extends ChangeNotifier {
       this.diamonds = diamonds;
       changed = true;
     }
+    if (coins != null || diamonds != null) walletLoaded = true;
     if (changed) notifyListeners();
+  }
+
+  /// Wallet jawab ko state me lagao (2026-12-19 root-cause fix):
+  /// GCloud backend balance FLAT bhejta hai —
+  /// `{ok, coins, diamonds, position, ...}` — nested `wallet`
+  /// map nahi. Pehle sirf nested padha jata tha, isliye pehli
+  /// baar balance 0 hi rehta tha aur sahi balance kisi aur
+  /// raste (gift/game/live push) se aane par dikhta tha.
+  /// Dono shape padho; asal balance mile tabhi walletLoaded.
+  void applyWalletResponse(Map<String, dynamic>? value) {
+    if (value == null) return;
+    final nested = value['wallet'];
+    final wallet = nested is Map
+        ? Map<String, dynamic>.from(nested)
+        : value;
+    final parsedCoins = int.tryParse(
+      (wallet['coins'] ?? wallet['coin_balance'] ?? wallet['normal'])
+              ?.toString() ??
+          '',
+    );
+    final parsedDiamonds =
+        int.tryParse(wallet['diamonds']?.toString() ?? '');
+    if (parsedCoins != null) coins = parsedCoins;
+    if (parsedDiamonds != null) diamonds = parsedDiamonds;
+    if (parsedCoins != null || parsedDiamonds != null) {
+      walletLoaded = true;
+    }
+    userRole = wallet['role']?.toString() ?? userRole;
+    vipLevel =
+        int.tryParse(wallet['vip_level']?.toString() ?? '') ?? vipLevel;
   }
 
   Future<void>? _walletRefreshInFlight;
@@ -1309,13 +1364,7 @@ class AppState extends ChangeNotifier {
       backend.userTags(userId: userId),
     ]);
     final value = both[0] as Map<String, dynamic>?;
-    final wallet = value?['wallet'];
-    if (wallet is Map) {
-      coins = int.tryParse(wallet['coins']?.toString() ?? '') ?? coins;
-      diamonds = int.tryParse(wallet['diamonds']?.toString() ?? '') ?? diamonds;
-      userRole = wallet['role']?.toString() ?? userRole;
-      vipLevel = int.tryParse(wallet['vip_level']?.toString() ?? '') ?? vipLevel;
-    }
+    applyWalletResponse(value);
     // Role wallets (Owner Panel Tag/Position): the Coin Seller /
     // Merchant tab shows only while the position tag exists, and
     // never both at once — the server deletes the conflicting tag
@@ -2294,12 +2343,14 @@ class AppState extends ChangeNotifier {
   void setCoinBalance(int value) {
     if (value < 0) return;
     coins = value;
+    walletLoaded = true;
     notifyListeners();
   }
 
   void setDiamondBalance(int value) {
     if (value < 0) return;
     diamonds = value;
+    walletLoaded = true;
     notifyListeners();
   }
 }

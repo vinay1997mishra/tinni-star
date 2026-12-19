@@ -301,7 +301,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
                                 ),
                                 const SizedBox(height: 5),
                                 Text(
-                                  state.coins.toString(),
+                                  state.walletLoaded ? state.coins.toString() : '…',
                                   style: const TextStyle(
                                     color: TinniPalette.brightGold,
                                     fontSize: 22,
@@ -354,7 +354,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
                                 ),
                                 const SizedBox(height: 5),
                                 Text(
-                                  state.diamonds.toString(),
+                                  state.walletLoaded ? state.diamonds.toString() : '…',
                                   style: const TextStyle(
                                     color: Color(0xFF8DEBFF),
                                     fontSize: 22,
