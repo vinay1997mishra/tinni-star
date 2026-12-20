@@ -99,7 +99,7 @@ void main() {
     expect(source, contains("Key('room-gift-combo-button')"));
     expect(source, contains("Key('room-gift-combo-count')"));
     expect(source, contains("'x\$_giftComboTotal'"));
-    expect(source, contains("onTap: _sendGiftCombo,"));
+    expect(source, contains('onPointerDown: (_) => _sendGiftCombo()'));
     expect(source, contains('width: 68,'));
     expect(source, contains('height: 68,'));
     expect(source, contains('Color(0xFFFF5252)'));

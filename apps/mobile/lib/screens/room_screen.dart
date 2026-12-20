@@ -344,17 +344,21 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   final Map<String, GlobalKey> _seatGiftKeys = <String, GlobalKey>{};
   int _giftSendsInFlight = 0;
   DateTime? _giftComboLastTapAt;
-  // Combo har touch alag send (Mr. Wrong, 2026-12-20): combo button
-  // ke har touch par ek gift usi pal turant jata hai — 30 second me
-  // 120 alag touch = 120 gift, counting har touch par x1, x2, x3...
-  // Ek combo bana kar batch (count=N) send karna GALAT hai, wo band.
-  // Har touch apna alag send hai; sends ek chain me ek ke baad ek
-  // chalte hain (100 parallel request me server ne ~11 drop kiye the,
-  // x88/x89), isliye koi touch miss/double nahi hota aur paisa har
-  // touch ka exactly-once kat-ta hai. Gift + counting touch par hi
-  // turant dikhte hain, server ka wait nahi.
+  // Combo touch (Mr. Wrong, 2026-12-20): combo button ke har touch
+  // par gift + counting usi pal turant — 30 second me 120 alag
+  // touch = 120 gift har ID ko. Select All 12 ID par asal check me
+  // har touch ka alag send serial chain me chala to 119 touch me
+  // sirf 94 register hue (har ID ko 95 gift, +190 diamonds) —
+  // touch miss + 1440 request. Ab VybeD wala proven tareeka:
+  // button Listener onPointerDown (touch lagte hi ginti), aur
+  // server par queue me jama touch ek count-batch me jate hain
+  // (10 touch jama = har ID ko ek send count x10, ek batch me
+  // zyada se zyada 20 touch, count 7777 se upar nahi). Debit aur
+  // diamonds wahi exact (price x touch x ID, Lucky 20%), request
+  // 12 guna kam, koi touch girta nahi, paisa exactly-once.
   int _giftComboQueuedTaps = 0;
-  Future<void> _giftComboSendChain = Future<void>.value();
+  int _giftComboInFlightTaps = 0;
+  bool _giftComboDraining = false;
   final Map<String, Map<String, dynamic>> _pendingGiftChat =
       <String, Map<String, dynamic>>{};
   Timer? _giftChatFlushTimer;
@@ -13548,7 +13552,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         _hideGiftCombo();
         return;
       }
-      if (effectiveRecipientIds.length != effectiveRecipientIds.length) {
+      if (effectiveRecipientIds.length != recipientIds.length) {
         _giftComboRecipientIds = effectiveRecipientIds;
       }
     }
@@ -13570,7 +13574,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         _giftComboCount;
     // Queued taps are not charged yet, so they reserve balance here;
     // a tap the wallet cannot cover never counts (2026-12-18).
-    final available = widget.state.coins - _giftComboQueuedTaps * perTapCost;
+    final available = widget.state.coins -
+        (_giftComboQueuedTaps + _giftComboInFlightTaps) * perTapCost;
     if (available < perTapCost) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -13610,31 +13615,84 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         );
       }
     }
-    // Har touch ka alag send, usi pal chain me lag gaya: pehla touch
-    // turant server par jata hai, agla touch pichhle ke pura hote hi
-    // apna alag send bhejta hai. Batch bana kar ek saath nahi jata.
+    // Touch queue me lag gaya; drain loop jama touch ko ek
+    // count-batch me server par bhejta hai (upar wala note).
     _giftComboQueuedTaps++;
-    final touchGifts = gifts
-        .map((gift) => Map<String, dynamic>.from(gift))
-        .toList(growable: false);
-    final touchRecipientIds = List<String>.from(effectiveRecipientIds);
-    final touchCount = _giftComboCount;
-    _giftComboSendChain = _giftComboSendChain.then(
-      (_) => _sendOneComboTouch(touchGifts, touchRecipientIds, touchCount),
-    );
+    if (!_giftComboDraining) {
+      _giftComboDraining = true;
+      unawaited(_drainGiftComboQueue());
+    }
   }
 
-  /// Ek touch = ek alag send (Mr. Wrong, 2026-12-20): har combo
-  /// touch apna gift khud bhejta hai, touches jama karke batch
-  /// (count=N) kabhi nahi banta. Chain ki wajah se sends ek ke baad
-  /// ek chalte hain, isliye server koi touch drop nahi karta aur
-  /// paisa har touch ka exactly-once kat-ta hai.
+  /// Queue me jama combo touch server par count-batch me bhejo:
+  /// ek batch me zyada se zyada 20 touch, ek send ka count 7777 se
+  /// upar nahi. Har batch se pehle seat/room chhodne wala drop,
+  /// baki sab ko gift chalti rehti hai.
+  Future<void> _drainGiftComboQueue() async {
+    try {
+      while (_giftComboQueuedTaps > 0 && mounted) {
+        final gifts = _giftComboGifts;
+        final storedRecipientIds = _giftComboRecipientIds;
+        if (gifts == null ||
+            gifts.isEmpty ||
+            storedRecipientIds == null ||
+            storedRecipientIds.isEmpty) {
+          _giftComboQueuedTaps = 0;
+          break;
+        }
+        final presentKeys = <String>{
+          giftRecipientIdKey(widget.state.userId),
+          for (final m in roomMembers) giftRecipientIdKey(m['user_id']),
+          for (final m in membersBySeat.values)
+            giftRecipientIdKey(m['user_id']),
+        }..remove('');
+        var batchRecipientIds = storedRecipientIds;
+        if (presentKeys.length > 1) {
+          batchRecipientIds = storedRecipientIds
+              .where((id) => presentKeys.contains(giftRecipientIdKey(id)))
+              .toList();
+          if (batchRecipientIds.isEmpty) {
+            _giftComboQueuedTaps = 0;
+            _hideGiftCombo();
+            break;
+          }
+          if (batchRecipientIds.length != storedRecipientIds.length) {
+            _giftComboRecipientIds = batchRecipientIds;
+          }
+        }
+        final touchCount = _giftComboCount;
+        final maxByCount = touchCount > 0 ? 7777 ~/ touchCount : 1;
+        var take = _giftComboQueuedTaps;
+        if (take > 20) take = 20;
+        if (take > maxByCount) take = maxByCount < 1 ? 1 : maxByCount;
+        _giftComboQueuedTaps -= take;
+        _giftComboInFlightTaps += take;
+        try {
+          await _sendOneComboTouch(
+            gifts
+                .map((gift) => Map<String, dynamic>.from(gift))
+                .toList(growable: false),
+            List<String>.from(batchRecipientIds),
+            touchCount * take,
+          );
+        } finally {
+          _giftComboInFlightTaps -= take;
+        }
+      }
+    } finally {
+      _giftComboDraining = false;
+    }
+  }
+
+  /// Ek count-batch send: queue ke [comboCount] copy har ID ko ek
+  /// hi send me (comboCount = chip count x jama touch). Paisa har
+  /// copy ka exactly-once kat-ta hai, fail copy ka counting
+  /// rollback ho jata hai.
   Future<void> _sendOneComboTouch(
     List<Map<String, dynamic>> gifts,
     List<String> recipientIds,
     int comboCount,
   ) async {
-    if (_giftComboQueuedTaps > 0) _giftComboQueuedTaps--;
     _giftComboSending++;
     final optimisticCopies = gifts.length * recipientIds.length * comboCount;
     var sentCopies = 0;
@@ -16155,10 +16213,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                       child: Semantics(
                         button: true,
                         label: 'Gift combo',
-                        child: InkResponse(
+                        // Listener onPointerDown touch lagte hi gin
+                        // leta hai, gesture arena ka wait nahi —
+                        // InkResponse onTap par tez touch miss hue
+                        // the (Select All check, 2026-12-20).
+                        child: Listener(
                           key: const Key('room-gift-combo-button'),
-                          radius: 36,
-                          onTap: _sendGiftCombo,
+                          behavior: HitTestBehavior.opaque,
+                          onPointerDown: (_) => _sendGiftCombo(),
                           child: Container(
                             width: 68,
                             height: 68,
