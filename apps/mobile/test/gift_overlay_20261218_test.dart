@@ -45,18 +45,24 @@ void main() {
     expect(room, contains('_giftSendsInFlight++'));
     expect(
       room,
-      contains("'jeevant_count': _giftComboCount * recipientIds.length"),
+      contains("'jeevant_count': _giftComboCount * effectiveRecipientIds.length"),
     );
     // Lucky receiver 20 percent, normal 100 percent.
     expect(room, contains('(jeevantCost * 20) ~/ 100'));
     // Repeat aakhri tap ke 5s baad ruke.
     expect(room, contains('_giftComboLastTapAt'));
-    // 100 parallel request me 11 tap drop hue the (x88/x89): ab tap
-    // queue hokar count=N batch send hota hai, koi tap drop nahi.
+    // Har touch alag send (Mr. Wrong, 2026-12-20): 30 second me 120
+    // alag touch = 120 gift, counting har touch par badhe. Ek combo
+    // bana kar batch (count=N) send karna band — batch flush gaya.
+    // 100 parallel request me 11 tap drop hue the (x88/x89), isliye
+    // har touch ka alag send ek chain me ek ke baad ek chalta hai,
+    // koi touch miss/double nahi, paisa exactly-once.
     expect(room, contains('_giftComboQueuedTaps++'));
-    expect(room, contains('_flushGiftComboQueue'));
-    expect(room, contains('final batchCount = _giftComboCount * taps;'));
-    expect(room, contains('count: batchCount'));
+    expect(room, contains('_sendOneComboTouch'));
+    expect(room, contains('_giftComboSendChain'));
+    expect(room, isNot(contains('_flushGiftComboQueue')));
+    expect(room, isNot(contains('batchCount')));
+    expect(room, contains('count: comboCount,'));
     // Gift sheet selection room rebuild par reset nahi hota: state
     // sheet builder ke bahar hai.
     expect(
@@ -179,11 +185,23 @@ void main() {
     expect(banner, contains("'x\$multiplier Times'"));
     expect(banner, contains('_GoldenWingsPainter'));
     expect(banner, contains("'Pro'"));
-    // 100 gift / 30 sec: parallel connection + chhota show cycle,
-    // har gift alag dikhe, queue peeche na atke.
+    // Combo sending fast (Mr. Wrong, 2026-12-20 FINAL): ek baar me
+    // bheja jane wala koi bhi combo (7/77/120/177/777/7777) 1-2
+    // second me hi send hoga, 30 second lagna galat hai. Bulk copies frame-batch
+    // me turant nikalti hain, flight 600ms, saari ~1 second ke andar
+    // seat DP par. Har touch wala alag send upar check ho chuka.
     final backend = File('lib/infra/backend_api.dart').readAsStringSync();
     expect(backend, contains('maxConnectionsPerHost = 32'));
-    expect(room, contains('isDragon ? 3000 : 1500'));
+    expect(room, contains('isDragon ? 3000 : (durationMs ?? 1500)'));
+    expect(room, contains('final bulk = total > 1;'));
+    // Ek hi paint layer saari copies udata hai, har copy ka alag
+    // widget nahi — warna 120 widget rebuild se stream 2 second se
+    // zyada khinch jati hai (emulator me naapa gaya).
+    expect(room, contains('_BulkGiftFlightLayer'));
+    expect(room, contains('final launchSpanMs = total <= 20 ? 370 : 600;'));
+    expect(room, contains('(elapsedMs - delayMs) / flightMs'));
+    // Purani 200ms-gap wali 24 second stream gayi.
+    expect(room, isNot(contains('(24000 ~/ total).clamp(90, 220);\n    for')));
   });
 
   test('banner design server se, cache/version, fallback pakka', () {
