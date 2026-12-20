@@ -51,17 +51,19 @@ void main() {
     expect(room, contains('(jeevantCost * 20) ~/ 100'));
     // Repeat aakhri tap ke 5s baad ruke.
     expect(room, contains('_giftComboLastTapAt'));
-    // Har touch alag send (Mr. Wrong, 2026-12-20): 30 second me 120
-    // alag touch = 120 gift, counting har touch par badhe. Ek combo
-    // bana kar batch (count=N) send karna band — batch flush gaya.
-    // 100 parallel request me 11 tap drop hue the (x88/x89), isliye
-    // har touch ka alag send ek chain me ek ke baad ek chalta hai,
-    // koi touch miss/double nahi, paisa exactly-once.
+    // Combo touch (Mr. Wrong, 2026-12-20): 30 second me 120 alag
+    // touch = 120 gift har ID ko, counting har touch par badhe.
+    // Select All 12 ID asal check me har touch alag send par 119
+    // touch me sirf 94 register hue, isliye button Listener
+    // onPointerDown hai aur server par queue ke jama touch ek
+    // count-batch me jate hain (max 20 touch, count 7777 tak) —
+    // debit/diamonds exact, koi touch miss/double nahi.
     expect(room, contains('_giftComboQueuedTaps++'));
     expect(room, contains('_sendOneComboTouch'));
-    expect(room, contains('_giftComboSendChain'));
+    expect(room, contains('_drainGiftComboQueue'));
+    expect(room, contains('onPointerDown: (_) => _sendGiftCombo()'));
+    expect(room, isNot(contains('onTap: _sendGiftCombo,')));
     expect(room, isNot(contains('_flushGiftComboQueue')));
-    expect(room, isNot(contains('batchCount')));
     expect(room, contains('count: comboCount,'));
     // Gift sheet selection room rebuild par reset nahi hota: state
     // sheet builder ke bahar hai.
