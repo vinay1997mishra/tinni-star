@@ -7,7 +7,15 @@
 // connection" toast, so the user never learnt about the ban.
 // Returns null for any other result so callers keep their own text.
 String? chatBanMessage(Map<String, dynamic>? result, {DateTime? now}) {
-  if (result == null || result['error']?.toString() != 'chat_banned') {
+  // First abusive message (2026-12-21): the server sends it masked
+  // (201, ok:true) and bans chat at once, answering
+  // {chat_banned: true, banned_until: ...}. That must toast NOW,
+  // not on the next message. During the ban every send answers
+  // 403 {error: 'chat_banned', banned_until: ...} as before.
+  final banned = result != null &&
+      (result['error']?.toString() == 'chat_banned' ||
+          result['chat_banned'] == true);
+  if (!banned) {
     return null;
   }
   final untilMs = _bannedUntilMs(result['banned_until']);
