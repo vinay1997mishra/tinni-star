@@ -1763,6 +1763,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
   Future<void> _openCurrentRoom() async {
     final room = _currentRoomSummary();
     if (room == null || !mounted) return;
+    // The minimized room itself: resume it, never open a second copy.
+    if (widget.state.resumeMinimizedRoomIfSame(room.id)) return;
     await NavGuard.push<void>(context, 
       MaterialPageRoute<void>(
         builder: (_) => RoomScreen(state: widget.state, room: room),

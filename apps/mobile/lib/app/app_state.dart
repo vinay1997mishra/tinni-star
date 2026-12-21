@@ -380,6 +380,11 @@ class AppState extends ChangeNotifier {
   RoomSummary? minimizedRoom;
   VoidCallback? minimizedRoomResume;
   Future<void> Function()? minimizedRoomClose;
+  // Navigation-free teardown of the minimized room (poll stop, server
+  // leave, voice disconnect, route removal). The bubble X path keeps
+  // its own pop navigation; this one is for "entered another room".
+  Future<void> Function({required bool sendServerLeave})?
+  minimizedRoomCleanup;
 
   final List<DirectMessage> messages = <DirectMessage>[];
 
@@ -397,10 +402,12 @@ class AppState extends ChangeNotifier {
     required RoomSummary room,
     required VoidCallback onResume,
     required Future<void> Function() onClose,
+    required Future<void> Function({required bool sendServerLeave}) onCleanup,
   }) {
     minimizedRoom = room;
     minimizedRoomResume = onResume;
     minimizedRoomClose = onClose;
+    minimizedRoomCleanup = onCleanup;
     notifyListeners();
   }
 
@@ -409,7 +416,47 @@ class AppState extends ChangeNotifier {
     minimizedRoom = null;
     minimizedRoomResume = null;
     minimizedRoomClose = null;
+    minimizedRoomCleanup = null;
     notifyListeners();
+  }
+
+  /// Tapping the minimized room itself in any list resumes that same
+  /// room screen (seat/voice untouched) instead of opening a second
+  /// copy of it. Returns true when the tap was handled as a resume.
+  bool resumeMinimizedRoomIfSame(String roomId) {
+    if (minimizedRoom?.id != roomId || minimizedRoomResume == null) {
+      return false;
+    }
+    minimizedRoomResume!.call();
+    return true;
+  }
+
+  /// One ID, one room (Mr. Wrong, 2026-12-21): the moment entry into
+  /// another room succeeds, the minimized room is exited completely
+  /// (seat/presence/voice + floating circle). Called only after the
+  /// new room's join succeeds, so a failed entry (wrong password,
+  /// blocked, kicked) leaves the minimized room fully safe. When the
+  /// new screen is the same room, only the old screen is torn down
+  /// locally -- the server membership now belongs to the new screen,
+  /// so no server leave is sent for it.
+  /// Returns true when a minimized room was exited.
+  Future<bool> leaveMinimizedRoomForOtherRoom(String enteringRoomId) async {
+    final room = minimizedRoom;
+    if (room == null) return false;
+    final cleanup = minimizedRoomCleanup;
+    if (cleanup == null) {
+      clearMinimizedRoom(roomId: room.id);
+      return true;
+    }
+    try {
+      await cleanup(sendServerLeave: room.id != enteringRoomId)
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {
+      // The cleanup keeps running in the background; the circle and
+      // the old poll are already stopped synchronously inside it, so
+      // the new room's voice must not wait on a slow leave call.
+    }
+    return true;
   }
 
   Future<void> initialize() async {
@@ -1254,6 +1301,7 @@ class AppState extends ChangeNotifier {
     minimizedRoom = null;
     minimizedRoomResume = null;
     minimizedRoomClose = null;
+    minimizedRoomCleanup = null;
     coins = 0;
     // Audit fix 2026-12-06 (§5.2 #13): sign-out resets diamonds to 0
     // like coins — the signed-out screen must not show a stale 120.

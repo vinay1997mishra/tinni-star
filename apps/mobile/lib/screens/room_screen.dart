@@ -197,6 +197,11 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   /// two such failures used to trip the kick tracker and throw the
   /// user out of a room that was still opening.
   bool _roomJoined = false;
+  // Minimized-room teardown already ran (bubble X or entry into
+  // another room): never run it twice, and dispose() must not stop
+  // the shared foreground service again after the new room started it.
+  bool _minimizedRoomCleanedUp = false;
+  bool _roomRuntimeDisconnected = false;
   // A removal confirmation is already running (kick-status + maybe a
   // silent re-join): the 6s poll keeps firing while it runs, so a
   // second confirmation must not start on top of it.
@@ -3726,6 +3731,22 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       unawaited(_loadRoomGiftEvents());
       unawaited(_loadRoomSettings());
       unawaited(widget.state.refreshIdLevel(notify: false));
+      // One ID, one room (Mr. Wrong, 2026-12-21): this entry just
+      // succeeded, so a minimized other room is exited completely
+      // right now (seat/presence/voice + floating circle). A failed
+      // entry never reaches here, so the minimized room stays safe
+      // on wrong password / block / kick. This room's loaders above
+      // already run in parallel; the exit is awaited only before
+      // this room's voice joins, so two voices never overlap.
+      final exitedMinimized = await widget.state
+          .leaveMinimizedRoomForOtherRoom(widget.room.id);
+      if (!mounted) return;
+      if (exitedMinimized) {
+        // The old room's teardown stopped the shared foreground
+        // service; start it again for this room.
+        roomForegroundServiceStarted = false;
+        unawaited(_ensureRoomVoicePermission(request: false));
+      }
     }
 
     final voicePermissionGranted = await voicePermissionFuture;
@@ -4017,7 +4038,12 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     roomChatScrollController.dispose();
     unawaited(roomMusic.dispose());
     _unbindRtcEvents();
-    unawaited(roomForegroundService.stop());
+    // If the runtime was already disconnected (leave / minimized
+    // cleanup), the foreground service was stopped there; stopping it
+    // again here could kill the service the new room just started.
+    if (!_roomRuntimeDisconnected) {
+      unawaited(roomForegroundService.stop());
+    }
     roomForegroundServiceStarted = false;
     final current = rtc;
     if (current != null) {
@@ -8198,6 +8224,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _disconnectRoomRuntime() async {
+    _roomRuntimeDisconnected = true;
     try {
       await roomMusic.stopRoomPlayback();
     } catch (_) {}
@@ -8329,9 +8356,22 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _cleanupMinimizedRoom() async {
-    await _leaveServerMembership();
-    await _disconnectRoomRuntime();
+  Future<void> _cleanupMinimizedRoom({bool sendServerLeave = true}) async {
+    if (_minimizedRoomCleanedUp) return;
+    _minimizedRoomCleanedUp = true;
+    // Stop the poll first: a failed members fetch must never trigger
+    // the silent re-join and resurrect this room after the leave.
+    _leavingRoom = true;
+    _roomJoined = false;
+    roomPollTimer?.cancel();
+    // The floating circle goes away at once, before any network wait.
+    widget.state.clearMinimizedRoom(roomId: widget.room.id);
+    // Server leave and voice disconnect are independent; run them
+    // together so the voice stops immediately, not after the leave.
+    await Future.wait<void>([
+      if (sendServerLeave) _leaveServerMembership(),
+      _disconnectRoomRuntime(),
+    ]);
   }
 
   Future<void> _minimizeRoom() async {
@@ -8372,6 +8412,18 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         widget.state.clearMinimizedRoom(roomId: widget.room.id);
         if (navigator.canPop()) {
           navigator.pop();
+        }
+      },
+      // Entry into another room succeeded: exit this room fully
+      // without touching navigation above it (the new room stays on
+      // top). Removing this route disposes the screen (poll, live
+      // socket, timers) while the new room is left untouched.
+      onCleanup: ({required bool sendServerLeave}) async {
+        await _cleanupMinimizedRoom(sendServerLeave: sendServerLeave);
+        if (!mounted) return;
+        final navigator = Navigator.of(context);
+        if (roomRoute != null && roomRoute.isActive) {
+          navigator.removeRoute(roomRoute);
         }
       },
     );
