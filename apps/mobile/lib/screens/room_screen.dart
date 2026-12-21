@@ -3657,6 +3657,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         error.contains('D1 DB is overloaded');
   }
 
+  /// Exits a minimized other room after this room's entry succeeds
+  /// and restarts the shared foreground service for this room (the
+  /// old room's teardown stopped it).
+  Future<void> _exitMinimizedOtherRoom() async {
+    final exitedMinimized = await widget.state
+        .leaveMinimizedRoomForOtherRoom(widget.room.id);
+    if (!mounted || !exitedMinimized) return;
+    roomForegroundServiceStarted = false;
+    unawaited(_ensureRoomVoicePermission(request: false));
+  }
+
   Future<void> _connectVoice() async {
     if (!await _ensureLegalAgreement()) return;
     // Speed (2026-12-15): mic permission join ke SAATH parallel --
@@ -3738,15 +3749,15 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       // on wrong password / block / kick. This room's loaders above
       // already run in parallel; the exit is awaited only before
       // this room's voice joins, so two voices never overlap.
-      final exitedMinimized = await widget.state
-          .leaveMinimizedRoomForOtherRoom(widget.room.id);
+      await _exitMinimizedOtherRoom();
       if (!mounted) return;
-      if (exitedMinimized) {
-        // The old room's teardown stopped the shared foreground
-        // service; start it again for this room.
-        roomForegroundServiceStarted = false;
-        unawaited(_ensureRoomVoicePermission(request: false));
-      }
+    } else {
+      // Offline/local entry: this room screen is open, so the
+      // minimized other room still exits completely (circle, poll,
+      // voice, route). Its server leave cannot be sent offline, but
+      // with the poll dead it can never resurrect on reconnect.
+      await _exitMinimizedOtherRoom();
+      if (!mounted) return;
     }
 
     final voicePermissionGranted = await voicePermissionFuture;

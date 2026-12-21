@@ -42,10 +42,7 @@ void main() {
 
     final connectStart = room.indexOf('Future<void> _connectVoice()');
     final joinedAt = room.indexOf('_roomJoined = true;', connectStart);
-    final cleanupAt = room.indexOf(
-      'leaveMinimizedRoomForOtherRoom(widget.room.id)',
-      connectStart,
-    );
+    final cleanupAt = room.indexOf('_exitMinimizedOtherRoom()', connectStart);
     expect(connectStart, greaterThanOrEqualTo(0));
     expect(joinedAt, greaterThan(connectStart));
     // After the successful join, never before it: a failed entry
@@ -53,8 +50,11 @@ void main() {
     // minimized room is never touched.
     expect(cleanupAt, greaterThan(joinedAt));
     final beforeJoin = room.substring(connectStart, joinedAt);
-    expect(beforeJoin, isNot(contains('leaveMinimizedRoomForOtherRoom')));
+    expect(beforeJoin, isNot(contains('_exitMinimizedOtherRoom')));
     expect(beforeJoin, isNot(contains('minimizedRoomClose')));
+    // Offline/local entry also exits the minimized other room: the
+    // screen is open, so circle/poll/voice must not stay alive.
+    expect(room, contains('Offline/local entry'));
   });
 
   test('same minimized room resumes instead of opening a second copy', () {
