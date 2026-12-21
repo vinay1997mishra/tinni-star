@@ -13930,6 +13930,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
         }
         _scrollChatToLatest();
         unawaited(_loadRoomMessages());
+        // First abusive message: masked message went, ban started
+        // now — toast at once (2026-12-21), not on the next send.
+        final banMessage = chatBanMessage(result);
+        if (banMessage != null && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(banMessage)),
+          );
+        }
         return;
       }
 

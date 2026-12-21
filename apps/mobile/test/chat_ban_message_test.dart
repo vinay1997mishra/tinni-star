@@ -52,6 +52,23 @@ void main() {
       );
     });
 
+    test('first abusive message (201 chat_banned) toasts at once', () {
+      final until = now.millisecondsSinceEpoch + 2 * 60 * 60 * 1000;
+      expect(
+        chatBanMessage(
+          <String, dynamic>{
+            'ok': true,
+            'chat_banned': true,
+            'masked': true,
+            'banned_until': until,
+          },
+          now: now,
+        ),
+        'Your chat is banned for 2 hours. '
+        'You can chat again in about 2 hr.',
+      );
+    });
+
     test('other errors and null return null', () {
       expect(chatBanMessage(null, now: now), isNull);
       expect(

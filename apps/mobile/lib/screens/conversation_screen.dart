@@ -419,6 +419,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
     await widget.state.refreshInbox();
     if (!mounted) return;
     setState(() {});
+    // First abusive DM: masked message went, ban started now —
+    // toast at once (2026-12-21), not on the next send.
+    if (banMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(banMessage)),
+      );
+    }
   }
 
   Future<void> _sendImage() async {
