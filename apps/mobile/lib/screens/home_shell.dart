@@ -1388,6 +1388,8 @@ class _RoomsHomeState extends State<_RoomsHome> {
 
   void _openRoom(RoomSummary room) {
     _recordRecent(room);
+    // The minimized room itself: resume it, never open a second copy.
+    if (state.resumeMinimizedRoomIfSame(room.id)) return;
     NavGuard.push(
       context,
       MaterialPageRoute(
@@ -2402,6 +2404,9 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
                       // RoomScreen directly and Recents stayed empty.
                       onTap: () {
                         widget.state.recordRecentRoom(room.id);
+                        if (widget.state.resumeMinimizedRoomIfSame(room.id)) {
+                          return;
+                        }
                         NavGuard.push(
                           context,
                           MaterialPageRoute(
@@ -2463,6 +2468,9 @@ class _DiscoverHomeState extends State<_DiscoverHome> {
                   // directly and Recents stayed empty.
                   onTap: () {
                     widget.state.recordRecentRoom(room.id);
+                    if (widget.state.resumeMinimizedRoomIfSame(room.id)) {
+                      return;
+                    }
                     NavGuard.push(
                       context,
                       MaterialPageRoute(

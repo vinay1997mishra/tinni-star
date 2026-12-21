@@ -81,6 +81,8 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   }
 
   void _openRoom(RoomSummary room) {
+    // The minimized room itself: resume it, never open a second copy.
+    if (state.resumeMinimizedRoomIfSame(room.id)) return;
     NavGuard.push(context, 
       MaterialPageRoute<void>(
         builder: (_) => RoomScreen(state: state, room: room),

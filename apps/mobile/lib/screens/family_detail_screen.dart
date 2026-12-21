@@ -155,6 +155,8 @@ class _FamilyDetailScreenState extends State<FamilyDetailScreen>
   void _openRoom(Map<String, dynamic> room) {
     final roomId = room['id']?.toString() ?? '';
     if (roomId.isEmpty) return;
+    // The minimized room itself: resume it, never open a second copy.
+    if (widget.state.resumeMinimizedRoomIfSame(roomId)) return;
     NavGuard.push(
       context,
       MaterialPageRoute(
