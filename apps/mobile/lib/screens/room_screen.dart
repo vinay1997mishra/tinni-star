@@ -10288,10 +10288,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       }
     });
     _giftFlightTimers.add(
-      Timer(const Duration(milliseconds: 1700), () {
-        if (!mounted) return;
-        setState(() => _giftFlights.remove(flight));
-      }),
+      Timer(
+        Duration(
+          milliseconds: _isGoldenTeaCupSingle(gift)
+              ? _goldenTeaCupShowMs + 200
+              : 1700,
+        ),
+        () {
+          if (!mounted) return;
+          setState(() => _giftFlights.remove(flight));
+        },
+      ),
     );
   }
 
@@ -10456,7 +10463,13 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // the effect lives 3.2s in total, not 2.2s.
     final dragonEffect = _isDragonGift(gift);
     giftEffectTimer = Timer(
-      Duration(milliseconds: dragonEffect ? 3200 : 1400),
+      Duration(
+        milliseconds: _isGoldenTeaCupSingle(gift)
+            ? _goldenTeaCupShowMs + 200
+            : dragonEffect
+            ? 3200
+            : 1400,
+      ),
       () {
         if (!mounted) return;
         setState(() {
@@ -10661,6 +10674,7 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     // Dragon gifts (Vinay, 2026-11-22): BIG in the screen centre,
     // wings flapping for 2 seconds, then flying to the receiver's DP.
     final isDragon = _isDragonGift(gift);
+    final isGoldenTeaCup = _isGoldenTeaCupSingle(gift) && !bulk;
     // Lucky gift beech me rukta nahi (2026-12-19): send karte hi
     // niche se seedha seat ki DP ki taraf, hold/pause bilkul nahi.
     final isLuckyGift =
@@ -10675,8 +10689,14 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
       child: TweenAnimationBuilder<double>(
         key: ValueKey<int>(flightSeq ?? giftEffectSequence),
         tween: Tween<double>(begin: 0, end: 1),
-        duration: Duration(milliseconds: isDragon ? 3000 : (durationMs ?? 1500)),
-        curve: Curves.easeOutCubic,
+        duration: Duration(
+          milliseconds: isGoldenTeaCup
+              ? _goldenTeaCupShowMs
+              : isDragon
+              ? 3000
+              : (durationMs ?? 1500),
+        ),
+        curve: isGoldenTeaCup ? Curves.linear : Curves.easeOutCubic,
         builder: (context, value, child) {
           // Small gifts (Vinay, 2026-11-22): the gift goes to the
           // screen centre, STAYS there showing its animation, then
@@ -10684,13 +10704,18 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
           // tween stays at the centre (pop-in only); flight starts
           // after that. Dragons hold longer: 2 of the 3 seconds in
           // the centre, wings flapping, then 1 second to the DP.
-          final holdEnd = isDragon ? 0.67 : (isLuckyGift ? 0.0 : 0.35);
+          final holdEnd = isGoldenTeaCup
+              ? 0.86
+              : isDragon
+              ? 0.67
+              : (isLuckyGift ? 0.0 : 0.35);
           // Seat DP par tikna (reference jaisa, 2026-12-19): flight
           // 85% par pura, chhoti copy seat DP par tiki rehti hai,
           // aakhri hisse me hi gayab hoti hai.
+          final flightEnd = isGoldenTeaCup ? 0.97 : 0.85;
           final flight = value < holdEnd
               ? 0.0
-              : ((value - holdEnd) / (0.85 - holdEnd))
+              : ((value - holdEnd) / (flightEnd - holdEnd))
                     .clamp(0.0, 1.0)
                     .toDouble();
           // Stay fully opaque almost to the DP (2026-12-14): fading
@@ -10727,7 +10752,8 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                     .38 *
                     (1 -
                         Curves.easeOutCubic.transform(
-                          (value / holdEnd).clamp(0.0, 1.0),
+                          (value / (isGoldenTeaCup ? 0.12 : holdEnd))
+                              .clamp(0.0, 1.0),
                         ));
           return Transform.translate(
             offset: Offset(
@@ -10810,17 +10836,85 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
                           // (0.62 -> 0.744), plays once.
                           // Lucky normal size (2026-12-19): chaudai ka
                           // karib chautha hissa, 62% bada nahi.
-                          width: isDragon
+                          width: isGoldenTeaCup
+                              ? MediaQuery.of(context).size.width * .86
+                              : isDragon
                               ? MediaQuery.of(context).size.width * .85
                               : MediaQuery.of(context).size.width *
                                     (isLuckyGift ? .25 : .62),
-                          height: isDragon
+                          height: isGoldenTeaCup
+                              ? MediaQuery.of(context).size.width * .86
+                              : isDragon
                               ? MediaQuery.of(context).size.width * .85
                               : MediaQuery.of(context).size.width *
                                     (isLuckyGift ? .25 : .62),
-                          child: SVGAEasyPlayer(
-                            resUrl: widget.state.backend.fileUrl(svgaKey),
-                            loops: isDragon,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              // SVGA load hote hue cup photo saaf
+                              // dikhe; animation aate hi photo hat jaye.
+                              if (isGoldenTeaCup && assetKey.isNotEmpty)
+                                Transform.translate(
+                                  offset: Offset(
+                                    0,
+                                    MediaQuery.of(context).size.width *
+                                        .086,
+                                  ),
+                                  child: Opacity(
+                                    opacity: 0.92,
+                                    child: SizedBox(
+                                      width:
+                                          MediaQuery.of(context).size.width *
+                                          .76,
+                                      height:
+                                          MediaQuery.of(context).size.width *
+                                          .76,
+                                      child: GiftMediaPreview(
+                                        backend: widget.state.backend,
+                                        videoKey: '',
+                                        assetKey: assetKey,
+                                        fullSize: true,
+                                        fit: BoxFit.contain,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              SVGAEasyPlayer(
+                                resUrl: widget.state.backend.fileUrl(svgaKey),
+                                loops: isDragon,
+                              ),
+                              if (isGoldenTeaCup)
+                                Positioned(
+                                  top: 0,
+                                  child: Opacity(
+                                    opacity: value < .08
+                                        ? value / .08 * .95
+                                        : value > .82
+                                        ? ((.97 - value) / .15).clamp(0.0, .95)
+                                        : .95,
+                                    child: Transform.scale(
+                                      scale:
+                                          .82 +
+                                          .18 *
+                                              math.sin(
+                                                value * math.pi * 5,
+                                              ).abs(),
+                                      child: SizedBox(
+                                        width:
+                                            MediaQuery.of(context).size.width *
+                                            .36,
+                                        height:
+                                            MediaQuery.of(context).size.width *
+                                            .36,
+                                        child: const CustomPaint(
+                                          painter:
+                                              _GoldenTeaSteamHeartPainter(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         )
                       : assetKey.isNotEmpty
@@ -13087,6 +13181,17 @@ class _RoomScreenState extends State<RoomScreen> with WidgetsBindingObserver {
     'fire-dragon',
     'cosmic-dragon-palace',
   };
+
+
+  // Golden Tea Cup (Mr. Wrong, 2026-12-22): ek x1 send par cup
+  // beech me bada, bhaap-heart wala pura 5s animation room ke upar;
+  // combo/bulk ka fast rasta bilkul nahi rukega.
+  static const String _goldenTeaCupGiftId = 'golden-tea-cup';
+  static const int _goldenTeaCupShowMs = 5800;
+
+  bool _isGoldenTeaCupSingle(Map<String, dynamic> gift) =>
+      gift['id']?.toString() == _goldenTeaCupGiftId &&
+      ((int.tryParse(gift['count']?.toString() ?? '') ?? 1) <= 1);
 
   bool _isDragonGift(Map<String, dynamic> gift) {
     return _dragonGiftIds.contains(gift['id']?.toString());
@@ -20650,4 +20755,38 @@ class _BulkGiftFlightPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _BulkGiftFlightPainter oldDelegate) => true;
+}
+
+class _GoldenTeaSteamHeartPainter extends CustomPainter {
+  const _GoldenTeaSteamHeartPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final path = Path()
+      ..moveTo(w * .5, h * .86)
+      ..cubicTo(w * .08, h * .58, w * .06, h * .22, w * .27, h * .13)
+      ..cubicTo(w * .42, h * .07, w * .5, h * .18, w * .5, h * .28)
+      ..cubicTo(w * .5, h * .18, w * .58, h * .07, w * .73, h * .13)
+      ..cubicTo(w * .94, h * .22, w * .92, h * .58, w * .5, h * .86)
+      ..close();
+    final glow = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * .075
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0x66FFD6E8)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
+    final steam = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * .038
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xF2FFF3F7)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+    canvas.drawPath(path, glow);
+    canvas.drawPath(path, steam);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

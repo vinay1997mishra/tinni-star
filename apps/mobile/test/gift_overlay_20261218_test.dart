@@ -29,7 +29,7 @@ void main() {
     // Gift rasta: niche se uth kar beech me, phir seat DP par
     // chhoti copy tikti hai (reference jaisa).
     expect(room, contains('bottomRise'));
-    expect(room, contains('(0.85 - holdEnd)'));
+    expect(room, contains('(flightEnd - holdEnd)'));
   });
 
   test('VIP0 sunehri patti aur kaali win patti band', () {
@@ -194,7 +194,7 @@ void main() {
     // seat DP par. Har touch wala alag send upar check ho chuka.
     final backend = File('lib/infra/backend_api.dart').readAsStringSync();
     expect(backend, contains('maxConnectionsPerHost = 32'));
-    expect(room, contains('isDragon ? 3000 : (durationMs ?? 1500)'));
+    expect(room, contains('_goldenTeaCupShowMs'));
     expect(room, contains('final bulk = total > 1;'));
     // Ek hi paint layer saari copies udata hai, har copy ka alag
     // widget nahi — warna 120 widget rebuild se stream 2 second se
