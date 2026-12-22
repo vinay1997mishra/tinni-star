@@ -25,4 +25,11 @@ void main() {
     expect(room, contains('while (_jeevantEffects.length > 4)'));
     expect(room, contains('(jeevantCost * 20) ~/ 100'));
   });
+  test('Golden Tea Cup x1 bada centre, pura animation, combo fast', () {
+    expect(room, contains("static const String _goldenTeaCupGiftId = 'golden-tea-cup';"));
+    expect(room, contains('static const int _goldenTeaCupShowMs = 5800;'));
+    expect(room, contains('_isGoldenTeaCupSingle(gift)'));
+    expect(room, contains('MediaQuery.of(context).size.width * .86'));
+    expect(room, contains('? 0.86'));
+  });
 }
